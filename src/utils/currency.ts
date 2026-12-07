@@ -1,0 +1,62 @@
+import { CurrencyCode, ExchangeRates, CURRENCY_SYMBOLS } from '../types';
+
+/** Free API — no key required, updates daily. Base = MDL. */
+const ER_API = 'https://open.er-api.com/v6/latest/MDL';
+const STALE_MS = 24 * 60 * 60 * 1000; // 24 h
+
+/**
+ * Fetch live USD/EUR rates. Returns perUnitMDL values.
+ * (open.er-api gives rates as "1 MDL = X foreign" → invert to get "1 foreign = Y MDL")
+ */
+export async function fetchLiveRates(): Promise<{ USD: number; EUR: number }> {
+  const res = await fetch(ER_API);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  if (json.result !== 'success') throw new Error('API returned error');
+  // round to 4 decimal places for display clarity
+  return {
+    USD: Math.round((1 / json.rates.USD) * 1000) / 1000,
+    EUR: Math.round((1 / json.rates.EUR) * 1000) / 1000,
+  };
+}
+
+export function isStale(fetchedAt: string | null): boolean {
+  if (!fetchedAt) return true;
+  return Date.now() - new Date(fetchedAt).getTime() > STALE_MS;
+}
+
+/** Convert an amount stored in MDL to the display currency. */
+export function mdlToDisplay(
+  amountMDL: number,
+  currency: CurrencyCode,
+  rates: ExchangeRates
+): number {
+  if (currency === 'MDL') return amountMDL;
+  return amountMDL / rates.perUnitMDL[currency];
+}
+
+/** Convert an amount entered in the display currency back to MDL for storage. */
+export function displayToMDL(
+  amount: number,
+  currency: CurrencyCode,
+  rates: ExchangeRates
+): number {
+  if (currency === 'MDL') return amount;
+  return amount * rates.perUnitMDL[currency];
+}
+
+/** Format an MDL amount into a display string in the chosen currency. */
+export function formatAmt(
+  amountMDL: number,
+  currency: CurrencyCode,
+  rates: ExchangeRates,
+  fractionDigits = 2
+): string {
+  const display = mdlToDisplay(amountMDL, currency, rates);
+  const sym = CURRENCY_SYMBOLS[currency];
+  const num = display.toLocaleString(undefined, {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  });
+  return currency === 'MDL' ? `${num} ${sym}` : `${sym}${num}`;
+}

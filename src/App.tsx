@@ -1,0 +1,265 @@
+import { useState, useEffect, useRef } from 'react';
+import {
+  Container, Paper, Typography, TextField, Box, Button,
+  AppBar, Toolbar, Stack, InputAdornment, Grid,
+  ToggleButtonGroup, ToggleButton, IconButton, Tooltip,
+} from '@mui/material';
+import { ThemeProvider, createTheme } from '@mui/material/styles';
+import CssBaseline from '@mui/material/CssBaseline';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
+import DownloadIcon from '@mui/icons-material/Download';
+import SavingsIcon from '@mui/icons-material/Savings';
+import SettingsIcon from '@mui/icons-material/Settings';
+
+import ExpenseTable from './components/ExpenseTable';
+import ExpenseChart from './components/ExpenseChart';
+import SettingsDialog from './components/SettingsDialog';
+
+import { Expense, Category, CurrencyCode, ExchangeRates, CURRENCY_SYMBOLS, AppData } from './types';
+import { DEFAULT_CATEGORIES, DEFAULT_EXCHANGE_RATES } from './constants';
+import { saveData, loadData } from './utils/storage';
+import { exportToCsv, importFromCsv } from './utils/csv';
+import { mdlToDisplay, displayToMDL, formatAmt, isStale, fetchLiveRates } from './utils/currency';
+
+const theme = createTheme({
+  palette: {
+    primary: { main: '#1976d2' },
+    secondary: { main: '#f57c00' },
+    background: { default: '#f0f2f5' },
+  },
+  typography: { fontFamily: 'Roboto, sans-serif' },
+});
+
+export default function App() {
+  // All monetary values stored internally in MDL
+  const [salaryMDL, setSalaryMDL] = useState(0);
+  const [salaryInput, setSalaryInput] = useState('');
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
+  const [activeCurrency, setActiveCurrency] = useState<CurrencyCode>('MDL');
+  const [exchangeRates, setExchangeRates] = useState<ExchangeRates>(DEFAULT_EXCHANGE_RATES);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // ── bootstrap ────────────────────────────────────────────────────
+  useEffect(() => {
+    const stored = loadData();
+    if (stored) {
+      setSalaryMDL(stored.salary);
+      const displayVal = mdlToDisplay(stored.salary, stored.activeCurrency, stored.exchangeRates);
+      setSalaryInput(stored.salary > 0 ? displayVal.toFixed(2) : '');
+      setExpenses(stored.expenses);
+      setCategories(stored.categories);
+      setActiveCurrency(stored.activeCurrency);
+      setExchangeRates(stored.exchangeRates);
+
+      // Auto-refresh stale rates silently on load
+      if (isStale(stored.exchangeRates.fetchedAt)) {
+        fetchLiveRates()
+          .then(({ USD, EUR }) => {
+            const fresh: ExchangeRates = { perUnitMDL: { MDL: 1, USD, EUR }, fetchedAt: new Date().toISOString() };
+            setExchangeRates(fresh);
+            saveData({ ...stored, exchangeRates: fresh });
+          })
+          .catch(() => { /* silent — user can refresh manually in Settings */ });
+      }
+    }
+  }, []);
+
+  // ── helpers ──────────────────────────────────────────────────────
+  function snapshot(overrides: Partial<AppData> = {}): AppData {
+    return { salary: salaryMDL, expenses, categories, activeCurrency, exchangeRates, ...overrides };
+  }
+  function persist(overrides: Partial<AppData> = {}) { saveData(snapshot(overrides)); }
+
+  // ── salary ───────────────────────────────────────────────────────
+  function handleSalaryInput(raw: string) {
+    setSalaryInput(raw);
+    const newMDL = displayToMDL(parseFloat(raw) || 0, activeCurrency, exchangeRates);
+    setSalaryMDL(newMDL);
+    persist({ salary: newMDL });
+  }
+
+  // Re-express salary in new currency whenever currency or rates change
+  useEffect(() => {
+    if (salaryMDL > 0) {
+      setSalaryInput(mdlToDisplay(salaryMDL, activeCurrency, exchangeRates).toFixed(2));
+    }
+  }, [activeCurrency, exchangeRates]);
+
+  // ── currency ─────────────────────────────────────────────────────
+  function handleCurrencyChange(_: React.MouseEvent, val: CurrencyCode | null) {
+    if (!val) return;
+    setActiveCurrency(val);
+    persist({ activeCurrency: val });
+  }
+
+  // ── rates ────────────────────────────────────────────────────────
+  function handleRatesChange(rates: ExchangeRates) {
+    setExchangeRates(rates);
+    persist({ exchangeRates: rates });
+  }
+
+  // ── expenses ─────────────────────────────────────────────────────
+  function handleExpensesChange(next: Expense[]) {
+    setExpenses(next);
+    persist({ expenses: next });
+  }
+
+  // ── categories ───────────────────────────────────────────────────
+  function handleAddCategory(name: string) {
+    const usedIndices = new Set(categories.map((c) => c.colorIndex));
+    let idx = 0;
+    while (usedIndices.has(idx) && idx < 6) idx++;
+    const newCat: Category = {
+      id: name.toLowerCase().replace(/\s+/g, '-') + '-' + Date.now(),
+      name,
+      colorIndex: idx % 6,
+    };
+    const next = [...categories, newCat];
+    setCategories(next);
+    persist({ categories: next });
+  }
+
+  function handleDeleteCategory(catId: string) {
+    const nextCats = categories.filter((c) => c.id !== catId);
+    const nextExps = expenses.filter((e) => e.category !== catId);
+    setCategories(nextCats);
+    setExpenses(nextExps);
+    persist({ categories: nextCats, expenses: nextExps });
+  }
+
+  // ── CSV ──────────────────────────────────────────────────────────
+  async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const partial = await importFromCsv(file);
+      const next: AppData = { ...snapshot(), ...partial };
+      setSalaryMDL(next.salary);
+      setSalaryInput(next.salary > 0 ? mdlToDisplay(next.salary, next.activeCurrency, next.exchangeRates).toFixed(2) : '');
+      setExpenses(next.expenses);
+      setCategories(next.categories);
+      setActiveCurrency(next.activeCurrency);
+      setExchangeRates(next.exchangeRates);
+      saveData(next);
+    } catch {
+      alert('Failed to import CSV — please check the file format.');
+    }
+    e.target.value = '';
+  }
+
+  // ── derived ──────────────────────────────────────────────────────
+  const totalEffectiveMDL = expenses.reduce((s, e) => s + e.amount / e.months, 0);
+  const sym = CURRENCY_SYMBOLS[activeCurrency];
+
+  return (
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+
+      <AppBar position="sticky" elevation={1}>
+        <Toolbar sx={{ gap: 1, flexWrap: 'wrap' }}>
+          <SavingsIcon sx={{ mr: 0.5 }} />
+          <Typography variant="h6" fontWeight={600} sx={{ flexGrow: 1 }}>
+            Monthly Expense Tracker
+          </Typography>
+
+          {/* Currency switcher */}
+          <ToggleButtonGroup
+            value={activeCurrency}
+            exclusive
+            onChange={handleCurrencyChange}
+            size="small"
+            sx={{
+              bgcolor: 'rgba(255,255,255,0.15)',
+              '& .MuiToggleButton-root': { color: 'white', borderColor: 'rgba(255,255,255,0.3)', px: 1.5, py: 0.4 },
+              '& .Mui-selected': { bgcolor: 'rgba(255,255,255,0.3) !important', color: 'white !important' },
+            }}
+          >
+            {(['MDL', 'EUR', 'USD'] as CurrencyCode[]).map((c) => (
+              <ToggleButton key={c} value={c}>{c}</ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+
+          <Stack direction="row" spacing={0.5} alignItems="center">
+            <Button color="inherit" size="small" startIcon={<UploadFileIcon />} onClick={() => fileRef.current?.click()}>
+              Import
+            </Button>
+            <Button color="inherit" size="small" startIcon={<DownloadIcon />} onClick={() => exportToCsv(snapshot())}>
+              Export
+            </Button>
+            <Tooltip title="Settings — exchange rates & categories">
+              <IconButton color="inherit" size="small" onClick={() => setSettingsOpen(true)}>
+                <SettingsIcon />
+              </IconButton>
+            </Tooltip>
+          </Stack>
+          <input ref={fileRef} type="file" accept=".csv" hidden onChange={handleImport} />
+        </Toolbar>
+      </AppBar>
+
+      <Container maxWidth="xl" sx={{ py: 3 }}>
+        {/* Salary bar */}
+        <Paper sx={{ p: 2, mb: 3, display: 'flex', alignItems: 'center', gap: 3, flexWrap: 'wrap' }}>
+          <Typography variant="subtitle1" fontWeight={600} sx={{ minWidth: 140 }}>
+            Monthly Salary
+          </Typography>
+          <TextField
+            value={salaryInput}
+            onChange={(e) => handleSalaryInput(e.target.value)}
+            type="number"
+            size="small"
+            placeholder="0"
+            inputProps={{ min: 0, step: 100 }}
+            InputProps={{ startAdornment: <InputAdornment position="start">{sym}</InputAdornment> }}
+            sx={{ maxWidth: 220 }}
+          />
+          {salaryMDL > 0 && (
+            <Box sx={{ ml: 'auto', textAlign: 'right' }}>
+              <Typography variant="caption" color="text.secondary">Monthly total spent</Typography>
+              <Typography fontWeight={600}>
+                {formatAmt(totalEffectiveMDL, activeCurrency, exchangeRates)}
+                &nbsp;/&nbsp;
+                {formatAmt(salaryMDL, activeCurrency, exchangeRates)}
+              </Typography>
+            </Box>
+          )}
+        </Paper>
+
+        {/* Two-column layout */}
+        <Grid container spacing={3} alignItems="flex-start">
+          <Grid item xs={12} md={5}>
+            <ExpenseChart
+              salary={salaryMDL}
+              expenses={expenses}
+              categories={categories}
+              activeCurrency={activeCurrency}
+              exchangeRates={exchangeRates}
+            />
+          </Grid>
+          <Grid item xs={12} md={7}>
+            <ExpenseTable
+              salary={salaryMDL}
+              expenses={expenses}
+              categories={categories}
+              activeCurrency={activeCurrency}
+              exchangeRates={exchangeRates}
+              onChange={handleExpensesChange}
+            />
+          </Grid>
+        </Grid>
+      </Container>
+
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        exchangeRates={exchangeRates}
+        onRatesChange={handleRatesChange}
+        categories={categories}
+        expenses={expenses}
+        onDeleteCategory={handleDeleteCategory}
+        onAddCategory={handleAddCategory}
+      />
+    </ThemeProvider>
+  );
+}
