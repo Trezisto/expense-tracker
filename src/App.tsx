@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import {
   Container, Paper, Typography, TextField, Box, Button,
   AppBar, Toolbar, Stack, InputAdornment, Grid,
-  ToggleButtonGroup, ToggleButton, IconButton, Tooltip,
+  ToggleButtonGroup, ToggleButton, IconButton, Tooltip, Snackbar, Alert,
 } from '@mui/material';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
@@ -17,8 +17,8 @@ import SettingsDialog from './components/SettingsDialog';
 
 import { Expense, Category, CurrencyCode, ExchangeRates, CURRENCY_SYMBOLS, AppData } from './types';
 import { DEFAULT_CATEGORIES, DEFAULT_EXCHANGE_RATES } from './constants';
-import { saveData, loadData } from './utils/storage';
-import { exportToCsv, importFromCsv } from './utils/csv';
+import { saveData, loadData, cleanAmount } from './utils/storage';
+import { exportToCsv, importFromCsv, CsvImportError } from './utils/csv';
 import { mdlToDisplay, displayToMDL, formatAmt, isStale, fetchLiveRates } from './utils/currency';
 
 const theme = createTheme({
@@ -39,7 +39,12 @@ export default function App() {
   const [activeCurrency, setActiveCurrency] = useState<CurrencyCode>('MDL');
   const [exchangeRates, setExchangeRates] = useState<ExchangeRates>(DEFAULT_EXCHANGE_RATES);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Latest committed state, for async callbacks that outlive the render they started in.
+  const latestRef = useRef<AppData | null>(null);
+  // Declared before the bootstrap effect so that, on mount, bootstrap's value wins.
+  useEffect(() => { latestRef.current = snapshot(); });
 
   // ── bootstrap ────────────────────────────────────────────────────
   useEffect(() => {
@@ -53,13 +58,17 @@ export default function App() {
       setActiveCurrency(stored.activeCurrency);
       setExchangeRates(stored.exchangeRates);
 
+      latestRef.current = stored;
+
       // Auto-refresh stale rates silently on load
       if (isStale(stored.exchangeRates.fetchedAt)) {
         fetchLiveRates()
           .then(({ USD, EUR }) => {
             const fresh: ExchangeRates = { perUnitMDL: { MDL: 1, USD, EUR }, fetchedAt: new Date().toISOString() };
             setExchangeRates(fresh);
-            saveData({ ...stored, exchangeRates: fresh });
+            // Save on top of the latest state, not the page-load snapshot, so edits made
+            // while the request was in flight aren't overwritten.
+            save({ ...(latestRef.current ?? stored), exchangeRates: fresh });
           })
           .catch(() => { /* silent — user can refresh manually in Settings */ });
       }
@@ -70,12 +79,15 @@ export default function App() {
   function snapshot(overrides: Partial<AppData> = {}): AppData {
     return { salary: salaryMDL, expenses, categories, activeCurrency, exchangeRates, ...overrides };
   }
-  function persist(overrides: Partial<AppData> = {}) { saveData(snapshot(overrides)); }
+  function save(data: AppData) {
+    if (!saveData(data)) setNotice('Could not save: browser storage is full or unavailable. Changes will be lost on reload.');
+  }
+  function persist(overrides: Partial<AppData> = {}) { save(snapshot(overrides)); }
 
   // ── salary ───────────────────────────────────────────────────────
   function handleSalaryInput(raw: string) {
     setSalaryInput(raw);
-    const newMDL = displayToMDL(parseFloat(raw) || 0, activeCurrency, exchangeRates);
+    const newMDL = cleanAmount(displayToMDL(parseFloat(raw) || 0, activeCurrency, exchangeRates));
     setSalaryMDL(newMDL);
     persist({ salary: newMDL });
   }
@@ -131,22 +143,26 @@ export default function App() {
 
   // ── CSV ──────────────────────────────────────────────────────────
   async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
+    input.value = ''; // allow re-selecting the same file
     if (!file) return;
     try {
-      const partial = await importFromCsv(file);
-      const next: AppData = { ...snapshot(), ...partial };
+      const imported = await importFromCsv(file, categories);
+      const hasData = salaryMDL > 0 || expenses.length > 0;
+      if (hasData && !window.confirm(
+        `Replace your current salary and ${expenses.length} expense(s) with ${imported.expenses.length} expense(s) from "${file.name}"?`,
+      )) return;
+      // Currency and exchange rates are kept; only salary, expenses and categories change.
+      const next: AppData = { ...snapshot(), ...imported };
       setSalaryMDL(next.salary);
       setSalaryInput(next.salary > 0 ? mdlToDisplay(next.salary, next.activeCurrency, next.exchangeRates).toFixed(2) : '');
       setExpenses(next.expenses);
       setCategories(next.categories);
-      setActiveCurrency(next.activeCurrency);
-      setExchangeRates(next.exchangeRates);
-      saveData(next);
-    } catch {
-      alert('Failed to import CSV — please check the file format.');
+      save(next);
+    } catch (err) {
+      setNotice(err instanceof CsvImportError ? err.message : 'Failed to import CSV — please check the file format.');
     }
-    e.target.value = '';
   }
 
   // ── derived ──────────────────────────────────────────────────────
@@ -251,6 +267,10 @@ export default function App() {
           </Grid>
         </Grid>
       </Container>
+
+      <Snackbar open={notice !== null} autoHideDuration={8000} onClose={() => setNotice(null)}>
+        <Alert severity="error" onClose={() => setNotice(null)} variant="filled">{notice}</Alert>
+      </Snackbar>
 
       <SettingsDialog
         open={settingsOpen}

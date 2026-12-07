@@ -32,6 +32,8 @@ There is no test runner, linter, or formatter configured. `npm run build` (stric
 
 **Categories** are user-defined (`Category { id, name, colorIndex }`); defaults are `necessary` and `optional`. `colorIndex` points into `CATEGORY_PALETTE` (6 palettes), which supplies both the table section header colour and the per-expense pie slice shades. Deleting a category also deletes its expenses.
 
-**CSV format** (`src/utils/csv.ts`): one row per expense plus two special rows, `__SALARY__` (salary) and `Remaining` (export only, skipped on import). Import only restores salary and expenses: category names are rebuilt from their ids, and currency and rates reset to MDL and defaults.
+**CSV format** (`src/utils/csv.ts`): one row per expense (`name, amount_mdl, months, category, category_name, monthly_pct`) plus two special rows with an empty `category`: `__SALARY__` (salary) and `Remaining` (export only, skipped on import). Text cells starting with `= + - @` get a leading `'` on export (spreadsheet formula injection) and lose it on import. Import checks the header, asks before replacing existing data, and only replaces salary and expenses: existing categories, currency and rates are kept; unknown categories are added using `category_name` (or a name derived from the id for older files).
+
+**Validation:** amounts and salary are clamped to >= 0 and months to 1..120 (`cleanAmount` / `cleanMonths` in `storage.ts`). `loadData` runs stored JSON through `normalizeData`, so missing or malformed fields fall back to defaults instead of crashing. `saveData` returns false when `localStorage` refuses the write; `App` shows a snackbar.
 
 **MUI v9 conventions:** style values go in `sx` (component style props like `fontWeight`/`alignItems` are gone, and a `color` prop is ignored when `sx` is also set); `TextField` uses `slotProps.htmlInput` / `slotProps.input`; Grid uses `size={{ xs, md }}` (no `item`).

@@ -9,6 +9,7 @@ import { Expense, Category, CurrencyCode, ExchangeRates, CURRENCY_SYMBOLS } from
 import { CATEGORY_PALETTE } from '../constants';
 import { mdlToDisplay, displayToMDL, formatAmt } from '../utils/currency';
 import { v4 as uuidv4 } from 'uuid';
+import { cleanAmount, cleanMonths, MAX_MONTHS } from '../utils/storage';
 
 interface Props {
   salary: number; // MDL
@@ -24,6 +25,8 @@ interface EditState {
   field: 'name' | 'amount';
   nameVal: string;
   amountVal: string; // display currency string
+  /** amountVal as first shown, to tell a real edit from a rounded round-trip. */
+  amountInit: string;
   monthsVal: string;
 }
 
@@ -60,7 +63,7 @@ export default function ExpenseTable({ salary, expenses, categories, activeCurre
   function add(categoryId: string) {
     const newExp: Expense = { id: uuidv4(), name: '', amount: 0, months: 1, category: categoryId };
     onChange([...expenses, newExp]);
-    setTimeout(() => setEdit({ id: newExp.id, field: 'name', nameVal: '', amountVal: '', monthsVal: '1' }), 0);
+    setTimeout(() => setEdit({ id: newExp.id, field: 'name', nameVal: '', amountVal: '', amountInit: '', monthsVal: '1' }), 0);
   }
 
   function remove(id: string) {
@@ -70,12 +73,12 @@ export default function ExpenseTable({ salary, expenses, categories, activeCurre
 
   // ── editing helpers ───────────────────────────────────────────────
   function startNameEdit(exp: Expense) {
-    setEdit({ id: exp.id, field: 'name', nameVal: exp.name, amountVal: '', monthsVal: String(exp.months) });
+    setEdit({ id: exp.id, field: 'name', nameVal: exp.name, amountVal: '', amountInit: '', monthsVal: String(exp.months) });
   }
 
   function startAmountEdit(exp: Expense) {
     const displayVal = exp.amount > 0 ? mdlToDisplay(exp.amount, activeCurrency, exchangeRates).toFixed(2) : '';
-    setEdit({ id: exp.id, field: 'amount', nameVal: exp.name, amountVal: displayVal, monthsVal: String(exp.months) });
+    setEdit({ id: exp.id, field: 'amount', nameVal: exp.name, amountVal: displayVal, amountInit: displayVal, monthsVal: String(exp.months) });
   }
 
   function commitName() {
@@ -86,9 +89,17 @@ export default function ExpenseTable({ salary, expenses, categories, activeCurre
 
   function commitAmount() {
     if (!edit) return;
-    const newAmountMDL = displayToMDL(parseFloat(edit.amountVal) || 0, activeCurrency, exchangeRates);
-    const newMonths = Math.max(1, parseInt(edit.monthsVal) || 1);
-    onChange(expenses.map((e) => e.id === edit.id ? { ...e, amount: newAmountMDL, months: newMonths } : e));
+    const { id, amountVal, amountInit, monthsVal } = edit;
+    const newMonths = cleanMonths(parseInt(monthsVal, 10));
+    onChange(expenses.map((e) => {
+      if (e.id !== id) return e;
+      // The box shows the amount rounded to 2 decimals in the display currency; converting that
+      // back would drift the stored MDL value, so keep it unless the user actually typed.
+      const amount = amountVal === amountInit
+        ? e.amount
+        : cleanAmount(displayToMDL(parseFloat(amountVal) || 0, activeCurrency, exchangeRates));
+      return { ...e, amount, months: newMonths };
+    }));
     setEdit(null);
   }
 
@@ -144,7 +155,7 @@ export default function ExpenseTable({ salary, expenses, categories, activeCurre
                 <Typography sx={{ color: 'text.secondary', mx: 0.3 }}>÷</Typography>
                 <TextField
                   size="small" type="number"
-                  slotProps={{ htmlInput: { min: 1, max: 120, step: 1 } }}
+                  slotProps={{ htmlInput: { min: 1, max: MAX_MONTHS, step: 1 } }}
                   value={edit.monthsVal}
                   onChange={(e) => setEdit((s) => s ? { ...s, monthsVal: e.target.value } : s)}
                   onKeyDown={(e) => { if (e.key === 'Enter') commitAmount(); }}
