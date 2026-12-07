@@ -3,6 +3,7 @@ import {
   Container, Paper, Typography, TextField, Box, Button,
   AppBar, Toolbar, Stack, InputAdornment, Grid,
   ToggleButtonGroup, ToggleButton, IconButton, Tooltip, Snackbar, Alert,
+  Menu, MenuItem, ListItemIcon, ListItemText, LinearProgress, useMediaQuery,
 } from '@mui/material';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
@@ -10,8 +11,10 @@ import UploadFileIcon from '@mui/icons-material/UploadFile';
 import DownloadIcon from '@mui/icons-material/Download';
 import SavingsIcon from '@mui/icons-material/Savings';
 import SettingsIcon from '@mui/icons-material/Settings';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
 
 import ExpenseTable from './components/ExpenseTable';
+import ExpenseList from './components/ExpenseList';
 import ExpenseChart from './components/ExpenseChart';
 import SettingsDialog from './components/SettingsDialog';
 
@@ -40,6 +43,9 @@ export default function App() {
   const [exchangeRates, setExchangeRates] = useState<ExchangeRates>(DEFAULT_EXCHANGE_RATES);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  // Phones (< 600px) get the compact header, the card list and full-screen dialogs.
+  const isPhone = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
   const fileRef = useRef<HTMLInputElement>(null);
   // Latest committed state, for async callbacks that outlive the render they started in.
   const latestRef = useRef<AppData | null>(null);
@@ -167,6 +173,7 @@ export default function App() {
 
   // ── derived ──────────────────────────────────────────────────────
   const totalEffectiveMDL = expenses.reduce((s, e) => s + e.amount / e.months, 0);
+  const remainingMDL = salaryMDL - totalEffectiveMDL;
   const sym = CURRENCY_SYMBOLS[activeCurrency];
 
   return (
@@ -174,10 +181,10 @@ export default function App() {
       <CssBaseline />
 
       <AppBar position="sticky" elevation={1}>
-        <Toolbar sx={{ gap: 1, flexWrap: 'wrap' }}>
+        <Toolbar sx={{ gap: 1, flexWrap: { xs: 'nowrap', sm: 'wrap' }, px: { xs: 1.5, sm: 3 } }}>
           <SavingsIcon sx={{ mr: 0.5 }} />
-          <Typography variant="h6" sx={{ fontWeight: 600, flexGrow: 1 }}>
-            Monthly Expense Tracker
+          <Typography variant="h6" noWrap sx={{ fontWeight: 600, flexGrow: 1, minWidth: 0 }}>
+            {isPhone ? 'Expenses' : 'Monthly Expense Tracker'}
           </Typography>
 
           {/* Currency switcher */}
@@ -186,9 +193,14 @@ export default function App() {
             exclusive
             onChange={handleCurrencyChange}
             size="small"
+            aria-label="Display currency"
             sx={{
               bgcolor: 'rgba(255,255,255,0.15)',
-              '& .MuiToggleButton-root': { color: 'white', borderColor: 'rgba(255,255,255,0.3)', px: 1.5, py: 0.4 },
+              flexShrink: 0,
+              '& .MuiToggleButton-root': {
+                color: 'white', borderColor: 'rgba(255,255,255,0.3)',
+                px: { xs: 1, sm: 1.5 }, py: 0.4, minHeight: { xs: 36, sm: 'auto' },
+              },
               '& .Mui-selected': { bgcolor: 'rgba(255,255,255,0.3) !important', color: 'white !important' },
             }}
           >
@@ -197,56 +209,123 @@ export default function App() {
             ))}
           </ToggleButtonGroup>
 
-          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-            <Button color="inherit" size="small" startIcon={<UploadFileIcon />} onClick={() => fileRef.current?.click()}>
-              Import
-            </Button>
-            <Button color="inherit" size="small" startIcon={<DownloadIcon />} onClick={() => exportToCsv(snapshot())}>
-              Export
-            </Button>
-            <Tooltip title="Settings — exchange rates & categories">
-              <IconButton color="inherit" size="small" onClick={() => setSettingsOpen(true)}>
-                <SettingsIcon />
+          {isPhone ? (
+            <>
+              <IconButton color="inherit" edge="end" aria-label="More actions" onClick={(e) => setMenuAnchor(e.currentTarget)}>
+                <MoreVertIcon />
               </IconButton>
-            </Tooltip>
-          </Stack>
+              <Menu
+                anchorEl={menuAnchor}
+                open={menuAnchor !== null}
+                onClose={() => setMenuAnchor(null)}
+                anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+              >
+                <MenuItem onClick={() => { setMenuAnchor(null); fileRef.current?.click(); }}>
+                  <ListItemIcon><UploadFileIcon fontSize="small" /></ListItemIcon>
+                  <ListItemText>Import CSV</ListItemText>
+                </MenuItem>
+                <MenuItem onClick={() => { setMenuAnchor(null); exportToCsv(snapshot()); }}>
+                  <ListItemIcon><DownloadIcon fontSize="small" /></ListItemIcon>
+                  <ListItemText>Export CSV</ListItemText>
+                </MenuItem>
+                <MenuItem onClick={() => { setMenuAnchor(null); setSettingsOpen(true); }}>
+                  <ListItemIcon><SettingsIcon fontSize="small" /></ListItemIcon>
+                  <ListItemText>Settings</ListItemText>
+                </MenuItem>
+              </Menu>
+            </>
+          ) : (
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+              <Button color="inherit" size="small" startIcon={<UploadFileIcon />} onClick={() => fileRef.current?.click()}>
+                Import
+              </Button>
+              <Button color="inherit" size="small" startIcon={<DownloadIcon />} onClick={() => exportToCsv(snapshot())}>
+                Export
+              </Button>
+              <Tooltip title="Settings — exchange rates & categories">
+                <IconButton color="inherit" size="small" aria-label="Settings" onClick={() => setSettingsOpen(true)}>
+                  <SettingsIcon />
+                </IconButton>
+              </Tooltip>
+            </Stack>
+          )}
           <input ref={fileRef} type="file" accept=".csv" hidden onChange={handleImport} />
         </Toolbar>
       </AppBar>
 
-      <Container maxWidth="xl" sx={{ py: 3 }}>
+      <Container maxWidth="xl" sx={{ py: { xs: 1.5, sm: 3 }, px: { xs: 1, sm: 3 } }}>
         {/* Salary bar */}
-        <Paper sx={{ p: 2, mb: 3, display: 'flex', alignItems: 'center', gap: 3, flexWrap: 'wrap' }}>
-          <Typography variant="subtitle1" sx={{ fontWeight: 600, minWidth: 140 }}>
-            Monthly Salary
-          </Typography>
-          <TextField
-            value={salaryInput}
-            onChange={(e) => handleSalaryInput(e.target.value)}
-            type="number"
-            size="small"
-            placeholder="0"
-            slotProps={{
-              htmlInput: { min: 0, step: 100 },
-              input: { startAdornment: <InputAdornment position="start">{sym}</InputAdornment> },
-            }}
-            sx={{ maxWidth: 220 }}
-          />
-          {salaryMDL > 0 && (
-            <Box sx={{ ml: 'auto', textAlign: 'right' }}>
-              <Typography variant="caption" color="text.secondary">Monthly total spent</Typography>
-              <Typography sx={{ fontWeight: 600 }}>
-                {formatAmt(totalEffectiveMDL, activeCurrency, exchangeRates)}
-                &nbsp;/&nbsp;
-                {formatAmt(salaryMDL, activeCurrency, exchangeRates)}
-              </Typography>
-            </Box>
-          )}
-        </Paper>
+        {isPhone ? (
+          <Paper sx={{ p: 1.5, mb: 1.5 }}>
+            <TextField
+              label="Monthly salary"
+              value={salaryInput}
+              onChange={(e) => handleSalaryInput(e.target.value)}
+              type="number"
+              placeholder="0"
+              fullWidth
+              slotProps={{
+                htmlInput: { min: 0, step: 'any', inputMode: 'decimal' },
+                input: { startAdornment: <InputAdornment position="start">{sym}</InputAdornment> },
+              }}
+            />
+            {salaryMDL > 0 && (
+              <Box sx={{ mt: 1.5 }}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+                  <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                    Spent <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>{formatAmt(totalEffectiveMDL, activeCurrency, exchangeRates)}</Box>
+                  </Typography>
+                  <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                    Left{' '}
+                    <Box component="span" sx={{ fontWeight: 600, color: remainingMDL >= 0 ? 'success.main' : 'error.main' }}>
+                      {formatAmt(remainingMDL, activeCurrency, exchangeRates)}
+                    </Box>
+                  </Typography>
+                </Box>
+                <LinearProgress
+                  variant="determinate"
+                  value={Math.min(100, (totalEffectiveMDL / salaryMDL) * 100)}
+                  color={remainingMDL >= 0 ? 'primary' : 'error'}
+                  aria-label="Share of salary spent"
+                  sx={{ mt: 0.75, height: 8, borderRadius: 4 }}
+                />
+              </Box>
+            )}
+          </Paper>
+        ) : (
+          <Paper sx={{ p: 2, mb: 3, display: 'flex', alignItems: 'center', gap: 3, flexWrap: 'wrap' }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 600, minWidth: 140 }}>
+              Monthly Salary
+            </Typography>
+            <TextField
+              value={salaryInput}
+              onChange={(e) => handleSalaryInput(e.target.value)}
+              type="number"
+              size="small"
+              placeholder="0"
+              slotProps={{
+                htmlInput: { min: 0, step: 100, inputMode: 'decimal' },
+                input: { startAdornment: <InputAdornment position="start">{sym}</InputAdornment> },
+              }}
+              sx={{ maxWidth: 220 }}
+            />
+            {salaryMDL > 0 && (
+              <Box sx={{ ml: 'auto', textAlign: 'right' }}>
+                <Typography variant="caption" color="text.secondary">Monthly total spent</Typography>
+                <Typography sx={{ fontWeight: 600 }}>
+                  {formatAmt(totalEffectiveMDL, activeCurrency, exchangeRates)}
+                  &nbsp;/&nbsp;
+                  {formatAmt(salaryMDL, activeCurrency, exchangeRates)}
+                </Typography>
+              </Box>
+            )}
+          </Paper>
+        )}
 
-        {/* Two-column layout */}
-        <Grid container spacing={3} sx={{ alignItems: 'flex-start' }}>
-          <Grid size={{ xs: 12, md: 5 }}>
+        {/* Two-column layout on desktop; on phones the list comes before the chart */}
+        <Grid container spacing={{ xs: 1.5, sm: 3 }} sx={{ alignItems: 'flex-start' }}>
+          <Grid size={{ xs: 12, md: 5 }} sx={{ order: { xs: 2, sm: 0 } }}>
             <ExpenseChart
               salary={salaryMDL}
               expenses={expenses}
@@ -255,15 +334,26 @@ export default function App() {
               exchangeRates={exchangeRates}
             />
           </Grid>
-          <Grid size={{ xs: 12, md: 7 }}>
-            <ExpenseTable
-              salary={salaryMDL}
-              expenses={expenses}
-              categories={categories}
-              activeCurrency={activeCurrency}
-              exchangeRates={exchangeRates}
-              onChange={handleExpensesChange}
-            />
+          <Grid size={{ xs: 12, md: 7 }} sx={{ order: { xs: 1, sm: 0 } }}>
+            {isPhone ? (
+              <ExpenseList
+                salary={salaryMDL}
+                expenses={expenses}
+                categories={categories}
+                activeCurrency={activeCurrency}
+                exchangeRates={exchangeRates}
+                onChange={handleExpensesChange}
+              />
+            ) : (
+              <ExpenseTable
+                salary={salaryMDL}
+                expenses={expenses}
+                categories={categories}
+                activeCurrency={activeCurrency}
+                exchangeRates={exchangeRates}
+                onChange={handleExpensesChange}
+              />
+            )}
           </Grid>
         </Grid>
       </Container>
