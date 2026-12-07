@@ -36,7 +36,7 @@ function SectionHeader({ label, bg }: { label: string; bg: string }) {
   return (
     <TableRow>
       <TableCell colSpan={5} sx={{ py: 0.75, px: 2, bgcolor: bg, borderBottom: 'none' }}>
-        <Typography variant="caption" fontWeight={700} letterSpacing={1} sx={{ textTransform: 'uppercase' }}>
+        <Typography variant="caption" sx={{ fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>
           {label}
         </Typography>
       </TableCell>
@@ -132,17 +132,19 @@ export default function ExpenseTable({ salary, expenses, categories, activeCurre
               >
                 <TextField
                   autoFocus size="small" type="number"
-                  inputProps={{ min: 0, step: 1 }}
                   value={edit.amountVal}
                   onChange={(e) => setEdit((s) => s ? { ...s, amountVal: e.target.value } : s)}
                   onKeyDown={(e) => { if (e.key === 'Enter') commitAmount(); }}
-                  InputProps={{ startAdornment: <InputAdornment position="start">{sym}</InputAdornment> }}
+                  slotProps={{
+                    htmlInput: { min: 0, step: 1 },
+                    input: { startAdornment: <InputAdornment position="start">{sym}</InputAdornment> },
+                  }}
                   sx={{ width: 120 }}
                 />
-                <Typography color="text.secondary" sx={{ mx: 0.3 }}>÷</Typography>
+                <Typography sx={{ color: 'text.secondary', mx: 0.3 }}>÷</Typography>
                 <TextField
                   size="small" type="number"
-                  inputProps={{ min: 1, max: 120, step: 1 }}
+                  slotProps={{ htmlInput: { min: 1, max: 120, step: 1 } }}
                   value={edit.monthsVal}
                   onChange={(e) => setEdit((s) => s ? { ...s, monthsVal: e.target.value } : s)}
                   onKeyDown={(e) => { if (e.key === 'Enter') commitAmount(); }}
@@ -158,7 +160,7 @@ export default function ExpenseTable({ salary, expenses, categories, activeCurre
                       {exp.amount > 0 ? formatAmt(exp.amount, activeCurrency, exchangeRates) : `${sym}0`}
                     </Typography>
                     <Tooltip title={`Total ÷ ${exp.months} months`}>
-                      <Typography variant="caption" color="primary.main" fontWeight={500}>
+                      <Typography variant="caption" sx={{ color: 'primary.main', fontWeight: 500 }}>
                         = {formatAmt(effectiveMDL, activeCurrency, exchangeRates)}/mo
                       </Typography>
                     </Tooltip>
@@ -174,7 +176,7 @@ export default function ExpenseTable({ salary, expenses, categories, activeCurre
 
           {/* % of salary — always based on effective monthly */}
           <TableCell sx={{ py: 0.5, width: '20%' }} align="right">
-            <Typography color={effectiveMDL > 0 && salary > 0 ? 'primary' : 'text.disabled'} fontWeight={effectiveMDL > 0 ? 500 : 400}>
+            <Typography sx={{ color: effectiveMDL > 0 && salary > 0 ? 'primary.main' : 'text.disabled', fontWeight: effectiveMDL > 0 ? 500 : 400 }}>
               {pct(effectiveMDL, salary)}
             </Typography>
           </TableCell>
@@ -245,12 +247,12 @@ export default function ExpenseTable({ salary, expenses, categories, activeCurre
             <TableRow sx={{ bgcolor: remainingMDL >= 0 ? '#e8f5e9' : '#ffebee' }}>
               <TableCell sx={{ fontWeight: 700 }}>Remaining</TableCell>
               <TableCell align="right">
-                <Typography fontWeight={700} color={remainingMDL >= 0 ? 'success.main' : 'error.main'}>
+                <Typography sx={{ color: remainingMDL >= 0 ? 'success.main' : 'error.main', fontWeight: 700 }}>
                   {formatAmt(remainingMDL, activeCurrency, exchangeRates)}
                 </Typography>
               </TableCell>
               <TableCell align="right">
-                <Typography fontWeight={700} color={remainingMDL >= 0 ? 'success.main' : 'error.main'}>
+                <Typography sx={{ color: remainingMDL >= 0 ? 'success.main' : 'error.main', fontWeight: 700 }}>
                   {pct(remainingMDL, salary)}
                 </Typography>
               </TableCell>

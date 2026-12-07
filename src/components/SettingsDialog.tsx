@@ -85,8 +85,8 @@ export default function SettingsDialog({
 
         <DialogContent dividers>
           {/* ── Exchange Rates ── */}
-          <Typography variant="subtitle1" fontWeight={700} gutterBottom>Exchange Rates</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          <Typography variant="subtitle1" gutterBottom sx={{ fontWeight: 700 }}>Exchange Rates</Typography>
+          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
             All amounts are stored in MDL. Rates control how EUR and USD are displayed and entered.
           </Typography>
 
@@ -96,7 +96,7 @@ export default function SettingsDialog({
               value={usdVal}
               size="small"
               type="number"
-              inputProps={{ min: 0.001, step: 0.001 }}
+              slotProps={{ htmlInput: { min: 0.001, step: 0.001 } }}
               onChange={(e) => setUsdVal(e.target.value)}
               onBlur={() => applyRate('USD', usdVal)}
               sx={{ width: 170 }}
@@ -106,7 +106,7 @@ export default function SettingsDialog({
               value={eurVal}
               size="small"
               type="number"
-              inputProps={{ min: 0.001, step: 0.001 }}
+              slotProps={{ htmlInput: { min: 0.001, step: 0.001 } }}
               onChange={(e) => setEurVal(e.target.value)}
               onBlur={() => applyRate('EUR', eurVal)}
               sx={{ width: 170 }}
@@ -142,7 +142,7 @@ export default function SettingsDialog({
           <Divider sx={{ my: 3 }} />
 
           {/* ── Categories ── */}
-          <Typography variant="subtitle1" fontWeight={700} gutterBottom>Categories</Typography>
+          <Typography variant="subtitle1" gutterBottom sx={{ fontWeight: 700 }}>Categories</Typography>
           <List dense disablePadding>
             {categories.map((cat) => {
               const palette = CATEGORY_PALETTE[cat.colorIndex % CATEGORY_PALETTE.length];
@@ -162,7 +162,7 @@ export default function SettingsDialog({
                   <ListItemText
                     primary={cat.name}
                     secondary={count > 0 ? `${count} expense${count !== 1 ? 's' : ''}` : 'No expenses yet'}
-                    primaryTypographyProps={{ fontWeight: 500 }}
+                    slotProps={{ primary: { sx: { fontWeight: 500 } } }}
                   />
                 </ListItem>
               );

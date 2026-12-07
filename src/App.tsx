@@ -160,7 +160,7 @@ export default function App() {
       <AppBar position="sticky" elevation={1}>
         <Toolbar sx={{ gap: 1, flexWrap: 'wrap' }}>
           <SavingsIcon sx={{ mr: 0.5 }} />
-          <Typography variant="h6" fontWeight={600} sx={{ flexGrow: 1 }}>
+          <Typography variant="h6" sx={{ fontWeight: 600, flexGrow: 1 }}>
             Monthly Expense Tracker
           </Typography>
 
@@ -181,7 +181,7 @@ export default function App() {
             ))}
           </ToggleButtonGroup>
 
-          <Stack direction="row" spacing={0.5} alignItems="center">
+          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
             <Button color="inherit" size="small" startIcon={<UploadFileIcon />} onClick={() => fileRef.current?.click()}>
               Import
             </Button>
@@ -201,7 +201,7 @@ export default function App() {
       <Container maxWidth="xl" sx={{ py: 3 }}>
         {/* Salary bar */}
         <Paper sx={{ p: 2, mb: 3, display: 'flex', alignItems: 'center', gap: 3, flexWrap: 'wrap' }}>
-          <Typography variant="subtitle1" fontWeight={600} sx={{ minWidth: 140 }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 600, minWidth: 140 }}>
             Monthly Salary
           </Typography>
           <TextField
@@ -210,14 +210,16 @@ export default function App() {
             type="number"
             size="small"
             placeholder="0"
-            inputProps={{ min: 0, step: 100 }}
-            InputProps={{ startAdornment: <InputAdornment position="start">{sym}</InputAdornment> }}
+            slotProps={{
+              htmlInput: { min: 0, step: 100 },
+              input: { startAdornment: <InputAdornment position="start">{sym}</InputAdornment> },
+            }}
             sx={{ maxWidth: 220 }}
           />
           {salaryMDL > 0 && (
             <Box sx={{ ml: 'auto', textAlign: 'right' }}>
               <Typography variant="caption" color="text.secondary">Monthly total spent</Typography>
-              <Typography fontWeight={600}>
+              <Typography sx={{ fontWeight: 600 }}>
                 {formatAmt(totalEffectiveMDL, activeCurrency, exchangeRates)}
                 &nbsp;/&nbsp;
                 {formatAmt(salaryMDL, activeCurrency, exchangeRates)}
@@ -227,8 +229,8 @@ export default function App() {
         </Paper>
 
         {/* Two-column layout */}
-        <Grid container spacing={3} alignItems="flex-start">
-          <Grid item xs={12} md={5}>
+        <Grid container spacing={3} sx={{ alignItems: 'flex-start' }}>
+          <Grid size={{ xs: 12, md: 5 }}>
             <ExpenseChart
               salary={salaryMDL}
               expenses={expenses}
@@ -237,7 +239,7 @@ export default function App() {
               exchangeRates={exchangeRates}
             />
           </Grid>
-          <Grid item xs={12} md={7}>
+          <Grid size={{ xs: 12, md: 7 }}>
             <ExpenseTable
               salary={salaryMDL}
               expenses={expenses}
