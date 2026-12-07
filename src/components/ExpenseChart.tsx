@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import type { PieLabelRenderProps } from 'recharts';
 import { Paper, Typography, Box } from '@mui/material';
@@ -15,9 +16,13 @@ interface Props {
 
 const RADIAN = Math.PI / 180;
 
-const renderLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }: PieLabelRenderProps) => {
-  const pct = Number(percent ?? 0);
-  if (pct < 0.04 || midAngle === undefined) return null;
+/**
+ * Slice label showing % of salary (same as the table), not % of the pie, which differ when
+ * spending exceeds salary. Slices under 4% of the pie are too thin for a label.
+ */
+const makeLabel = (salaryMDL: number) => ({ cx, cy, midAngle, innerRadius, outerRadius, percent, value }: PieLabelRenderProps) => {
+  if (Number(percent ?? 0) < 0.04 || midAngle === undefined || salaryMDL <= 0) return null;
+  const pct = Number(value ?? 0) / salaryMDL;
   const inner = Number(innerRadius ?? 0);
   const outer = Number(outerRadius ?? 0);
   const r = inner + (outer - inner) * 0.5;
@@ -31,6 +36,7 @@ const renderLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }: Pi
 };
 
 export default function ExpenseChart({ salary, expenses, categories, activeCurrency, exchangeRates }: Props) {
+  const renderLabel = useMemo(() => makeLabel(salary), [salary]);
   // Use effective monthly MDL for chart slices
   const catColorIdx: Record<string, number> = {};
 

@@ -1,14 +1,36 @@
 import Papa from 'papaparse';
 import { v4 as uuidv4 } from 'uuid';
-import { Expense, AppData, CurrencyCode } from '../types';
-import { DEFAULT_CATEGORIES, DEFAULT_EXCHANGE_RATES } from '../constants';
+import { Expense, AppData, Category } from '../types';
+import { CATEGORY_PALETTE } from '../constants';
+import { cleanAmount, cleanMonths } from './storage';
 
 interface CsvRow {
-  name: string;
-  amount_mdl: string;
-  months: string;
-  category: string;
-  monthly_pct: string;
+  name?: string;
+  amount_mdl?: string;
+  months?: string;
+  category?: string;
+  category_name?: string;
+  monthly_pct?: string;
+}
+
+const SALARY_ROW = '__SALARY__';
+const REMAINING_ROW = 'Remaining';
+const REQUIRED_COLUMNS = ['name', 'amount_mdl', 'category'] as const;
+
+/** Thrown for files that aren't an expense-tracker CSV; `message` is safe to show the user. */
+export class CsvImportError extends Error {}
+
+/**
+ * Text cells starting with = + - @ (or tab/CR) get a leading quote on export so spreadsheets
+ * don't run them as formulas (numbers are left alone, so negative amounts stay numeric).
+ */
+function escapeFormula(v: string): string {
+  return /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+}
+
+function unescapeFormula(v: string | undefined): string {
+  const s = v ?? '';
+  return /^'[=+\-@\t\r]/.test(s) ? s.slice(1) : s;
 }
 
 /** All amounts in CSV are stored in MDL regardless of active display currency. */
@@ -18,17 +40,19 @@ export function exportToCsv(data: AppData): void {
   const remaining = data.salary - totalEffective;
   const pct = (mdl: number) =>
     data.salary > 0 ? ((mdl / data.salary) * 100).toFixed(2) + '%' : '0.00%';
+  const catName = new Map(data.categories.map((c) => [c.id, c.name]));
 
   const rows = [
-    { name: '__SALARY__', amount_mdl: String(data.salary), months: '1', category: '', monthly_pct: '100.00%' },
+    { name: SALARY_ROW, amount_mdl: String(data.salary), months: '1', category: '', category_name: '', monthly_pct: '100.00%' },
     ...data.expenses.map((e) => ({
-      name: e.name,
+      name: escapeFormula(e.name),
       amount_mdl: String(e.amount),
       months: String(e.months),
-      category: e.category,
+      category: escapeFormula(e.category),
+      category_name: escapeFormula(catName.get(e.category) ?? ''),
       monthly_pct: pct(effectiveMDL(e)),
     })),
-    { name: 'Remaining', amount_mdl: String(remaining), months: '1', category: '', monthly_pct: pct(remaining) },
+    { name: REMAINING_ROW, amount_mdl: String(remaining), months: '1', category: '', category_name: '', monthly_pct: pct(remaining) },
   ];
 
   const csv = Papa.unparse(rows);
@@ -40,50 +64,84 @@ export function exportToCsv(data: AppData): void {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  // Revoking synchronously can cancel the download in some browsers.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function importFromCsv(file: File): Promise<Partial<AppData>> {
+export interface CsvImportResult {
+  salary: number;
+  expenses: Expense[];
+  /** `existing` plus any category the file references that isn't there yet. */
+  categories: Category[];
+}
+
+/**
+ * Parse an exported CSV. Only salary and expenses are taken from the file; categories already
+ * in the app are kept, and currency and exchange rates are left alone.
+ */
+export function importFromCsv(file: File, existing: Category[]): Promise<CsvImportResult> {
   return new Promise((resolve, reject) => {
     Papa.parse<CsvRow>(file, {
       header: true,
       skipEmptyLines: true,
       complete: (results) => {
-        let salary = 0;
-        const expenses: Expense[] = [];
-        const categoryIds = new Set<string>();
-
-        for (const row of results.data) {
-          if (row.name === '__SALARY__') {
-            salary = parseFloat(row.amount_mdl) || 0;
-          } else if (row.name && row.name !== 'Remaining' && row.category) {
-            categoryIds.add(row.category);
-            expenses.push({
-              id: uuidv4(),
-              name: row.name,
-              amount: parseFloat(row.amount_mdl) || 0,
-              months: Math.max(1, parseInt(row.months) || 1),
-              category: row.category,
-            });
-          }
+        const fields = results.meta.fields ?? [];
+        const missing = REQUIRED_COLUMNS.filter((c) => !fields.includes(c));
+        if (missing.length > 0) {
+          reject(new CsvImportError(`This doesn't look like an expenses file: missing column(s) ${missing.join(', ')}.`));
+          return;
+        }
+        const badRow = results.errors.find((e) => e.type !== 'FieldMismatch');
+        if (badRow) {
+          reject(new CsvImportError(`Could not read the file${badRow.row != null ? ` (row ${badRow.row + 2})` : ''}: ${badRow.message}`));
+          return;
         }
 
-        // Reconstruct minimal category list from what the CSV references
-        const categories = [...categoryIds].map((id, i) => ({
-          id,
-          name: id.charAt(0).toUpperCase() + id.slice(1),
-          colorIndex: i % 6,
-        }));
+        let salary = 0;
+        const expenses: Expense[] = [];
+        const fileCatNames = new Map<string, string>();
 
-        resolve({
-          salary,
-          expenses,
-          categories: categories.length > 0 ? categories : DEFAULT_CATEGORIES,
-          activeCurrency: 'MDL' as CurrencyCode,
-          exchangeRates: DEFAULT_EXCHANGE_RATES,
-        });
+        for (const row of results.data) {
+          const name = unescapeFormula(row.name);
+          const category = unescapeFormula(row.category).trim();
+          if (!category) {
+            // Special rows have no category; anything else without one can't be placed.
+            if (name === SALARY_ROW) salary = cleanAmount(parseFloat(row.amount_mdl ?? ''));
+            continue;
+          }
+          if (!fileCatNames.has(category)) {
+            fileCatNames.set(category, unescapeFormula(row.category_name).trim());
+          }
+          expenses.push({
+            id: uuidv4(),
+            name,
+            amount: cleanAmount(parseFloat(row.amount_mdl ?? '')),
+            months: cleanMonths(parseInt(row.months ?? '', 10)),
+            category,
+          });
+        }
+
+        // Keep the app's categories; add the ones the file references that we don't have.
+        const categories = [...existing];
+        const usedColors = new Set(categories.map((c) => c.colorIndex));
+        for (const [id, fileName] of fileCatNames) {
+          if (categories.some((c) => c.id === id)) continue;
+          let colorIndex = 0;
+          while (usedColors.has(colorIndex) && colorIndex < CATEGORY_PALETTE.length) colorIndex++;
+          colorIndex %= CATEGORY_PALETTE.length;
+          usedColors.add(colorIndex);
+          categories.push({ id, name: fileName || categoryNameFromId(id), colorIndex });
+        }
+
+        resolve({ salary, expenses, categories });
       },
       error: (err) => reject(err),
     });
   });
+}
+
+/** Older exports have no category_name column: "groceries-1733581234567" → "Groceries". */
+function categoryNameFromId(id: string): string {
+  const base = id.replace(/-\d{10,}$/, '').replace(/-/g, ' ');
+  return base.charAt(0).toUpperCase() + base.slice(1);
 }

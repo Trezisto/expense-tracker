@@ -13,10 +13,15 @@ export async function fetchLiveRates(): Promise<{ USD: number; EUR: number }> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const json = await res.json();
   if (json.result !== 'success') throw new Error('API returned error');
+  const usd = Number(json.rates?.USD);
+  const eur = Number(json.rates?.EUR);
+  if (!(usd > 0 && Number.isFinite(usd)) || !(eur > 0 && Number.isFinite(eur))) {
+    throw new Error('API response is missing USD or EUR');
+  }
   // round to 4 decimal places for display clarity
   return {
-    USD: Math.round((1 / json.rates.USD) * 1000) / 1000,
-    EUR: Math.round((1 / json.rates.EUR) * 1000) / 1000,
+    USD: Math.round((1 / usd) * 10000) / 10000,
+    EUR: Math.round((1 / eur) * 10000) / 10000,
   };
 }
 
@@ -54,9 +59,11 @@ export function formatAmt(
 ): string {
   const display = mdlToDisplay(amountMDL, currency, rates);
   const sym = CURRENCY_SYMBOLS[currency];
-  const num = display.toLocaleString(undefined, {
+  const num = Math.abs(display).toLocaleString(undefined, {
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,
   });
-  return currency === 'MDL' ? `${num} ${sym}` : `${sym}${num}`;
+  // Sign goes in front of the symbol ("-$50.00"), and only if the rounded value isn't zero.
+  const sign = display < 0 && Number(num.replace(/[^0-9]/g, '')) !== 0 ? '-' : '';
+  return currency === 'MDL' ? `${sign}${num} ${sym}` : `${sign}${sym}${num}`;
 }

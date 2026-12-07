@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, TextField,
   Typography, Box, IconButton, Divider, Alert, CircularProgress, Tooltip,
@@ -33,6 +33,15 @@ export default function SettingsDialog({
   const [fetchErr, setFetchErr] = useState<string | null>(null);
   const [newCatName, setNewCatName] = useState('');
   const [warnCat, setWarnCat] = useState<Category | null>(null);
+
+  // The dialog stays mounted, so refill the fields from the current rates whenever it opens
+  // (rates may have been refreshed at startup or reset since the last time).
+  useEffect(() => {
+    if (open) {
+      setUsdVal(String(exchangeRates.perUnitMDL.USD));
+      setEurVal(String(exchangeRates.perUnitMDL.EUR));
+    }
+  }, [open, exchangeRates]);
 
   function applyRate(currency: 'USD' | 'EUR', raw: string) {
     const val = parseFloat(raw);
