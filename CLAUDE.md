@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Single-page monthly expense tracker: React 18 + TypeScript + Vite, UI in MUI v5, pie chart in Recharts, CSV via PapaParse. No backend; all data lives in the browser's `localStorage`.
+Single-page monthly expense tracker: React 19 + TypeScript 7 + Vite 8, UI in MUI v9, pie chart in Recharts 3, CSV via PapaParse. Needs Node 22.12+ (`.nvmrc` pins 24). No backend; all data lives in the browser's `localStorage`.
 
 ## Commands
 
@@ -33,3 +33,5 @@ There is no test runner, linter, or formatter configured. `npm run build` (stric
 **Categories** are user-defined (`Category { id, name, colorIndex }`); defaults are `necessary` and `optional`. `colorIndex` points into `CATEGORY_PALETTE` (6 palettes), which supplies both the table section header colour and the per-expense pie slice shades. Deleting a category also deletes its expenses.
 
 **CSV format** (`src/utils/csv.ts`): one row per expense plus two special rows, `__SALARY__` (salary) and `Remaining` (export only, skipped on import). Import only restores salary and expenses: category names are rebuilt from their ids, and currency and rates reset to MDL and defaults.
+
+**MUI v9 conventions:** style values go in `sx` (component style props like `fontWeight`/`alignItems` are gone, and a `color` prop is ignored when `sx` is also set); `TextField` uses `slotProps.htmlInput` / `slotProps.input`; Grid uses `size={{ xs, md }}` (no `item`).

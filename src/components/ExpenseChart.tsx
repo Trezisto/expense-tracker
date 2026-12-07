@@ -1,4 +1,5 @@
 import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import type { PieLabelRenderProps } from 'recharts';
 import { Paper, Typography, Box } from '@mui/material';
 import { Expense, Category, CurrencyCode, ExchangeRates } from '../types';
 import { CATEGORY_PALETTE, REMAINING_COLOR } from '../constants';
@@ -14,19 +15,17 @@ interface Props {
 
 const RADIAN = Math.PI / 180;
 
-const renderLabel = ({
-  cx, cy, midAngle, innerRadius, outerRadius, percent,
-}: {
-  cx: number; cy: number; midAngle: number;
-  innerRadius: number; outerRadius: number; percent: number;
-}) => {
-  if (percent < 0.04) return null;
-  const r = innerRadius + (outerRadius - innerRadius) * 0.5;
-  const x = cx + r * Math.cos(-midAngle * RADIAN);
-  const y = cy + r * Math.sin(-midAngle * RADIAN);
+const renderLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }: PieLabelRenderProps) => {
+  const pct = Number(percent ?? 0);
+  if (pct < 0.04 || midAngle === undefined) return null;
+  const inner = Number(innerRadius ?? 0);
+  const outer = Number(outerRadius ?? 0);
+  const r = inner + (outer - inner) * 0.5;
+  const x = Number(cx ?? 0) + r * Math.cos(-midAngle * RADIAN);
+  const y = Number(cy ?? 0) + r * Math.sin(-midAngle * RADIAN);
   return (
     <text x={x} y={y} fill="white" textAnchor="middle" dominantBaseline="central" fontSize={12} fontWeight={600}>
-      {`${(percent * 100).toFixed(1)}%`}
+      {`${(pct * 100).toFixed(1)}%`}
     </text>
   );
 };
@@ -73,12 +72,15 @@ export default function ExpenseChart({ salary, expenses, categories, activeCurre
               {slices.map((s, i) => <Cell key={i} fill={s.color} />)}
             </Pie>
             <Tooltip
-              formatter={(v: number, name: string) => [
-                `${formatAmt(v, activeCurrency, exchangeRates)} — ${salary > 0 ? ((v / salary) * 100).toFixed(2) : '0.00'}%`,
-                name,
-              ]}
+              formatter={(value, name) => {
+                const v = Number(value ?? 0);
+                return [
+                  `${formatAmt(v, activeCurrency, exchangeRates)} — ${salary > 0 ? ((v / salary) * 100).toFixed(2) : '0.00'}%`,
+                  name,
+                ];
+              }}
             />
-            <Legend />
+            <Legend itemSorter={null} />
           </PieChart>
         </ResponsiveContainer>
       )}
