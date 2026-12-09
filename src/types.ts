@@ -16,6 +16,14 @@ export interface Expense {
   months: number;
   /** References a Category.id. */
   category: string;
+  /**
+   * Month of the first payment, "YYYY-MM". Recurring expenses are paid again every `months`
+   * months after it and count towards every month from it on. Unset means "always, billing
+   * month unknown" (data from before month views existed).
+   */
+  startMonth?: string;
+  /** Paid once and spread over `months` months, then gone (no renewal). Default false. */
+  oneOff?: boolean;
 }
 
 export interface Category {

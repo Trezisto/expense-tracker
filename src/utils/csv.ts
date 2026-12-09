@@ -2,7 +2,7 @@ import Papa from 'papaparse';
 import { v4 as uuidv4 } from 'uuid';
 import { Expense, AppData, Category } from '../types';
 import { CATEGORY_PALETTE } from '../constants';
-import { cleanAmount, cleanMonths } from './storage';
+import { cleanAmount, cleanMonths, withSchedule } from './storage';
 
 interface CsvRow {
   name?: string;
@@ -11,6 +11,8 @@ interface CsvRow {
   category?: string;
   category_name?: string;
   monthly_pct?: string;
+  start_month?: string;
+  one_off?: string;
 }
 
 const SALARY_ROW = '__SALARY__';
@@ -43,7 +45,7 @@ export function exportToCsv(data: AppData): void {
   const catName = new Map(data.categories.map((c) => [c.id, c.name]));
 
   const rows = [
-    { name: SALARY_ROW, amount_mdl: String(data.salary), months: '1', category: '', category_name: '', monthly_pct: '100.00%' },
+    { name: SALARY_ROW, amount_mdl: String(data.salary), months: '1', category: '', category_name: '', monthly_pct: '100.00%', start_month: '', one_off: '' },
     ...data.expenses.map((e) => ({
       name: escapeFormula(e.name),
       amount_mdl: String(e.amount),
@@ -51,8 +53,10 @@ export function exportToCsv(data: AppData): void {
       category: escapeFormula(e.category),
       category_name: escapeFormula(catName.get(e.category) ?? ''),
       monthly_pct: pct(effectiveMDL(e)),
+      start_month: e.startMonth ?? '',
+      one_off: e.oneOff ? 'yes' : '',
     })),
-    { name: REMAINING_ROW, amount_mdl: String(remaining), months: '1', category: '', category_name: '', monthly_pct: pct(remaining) },
+    { name: REMAINING_ROW, amount_mdl: String(remaining), months: '1', category: '', category_name: '', monthly_pct: pct(remaining), start_month: '', one_off: '' },
   ];
 
   const csv = Papa.unparse(rows);
@@ -118,6 +122,8 @@ export function importFromCsv(file: File, existing: Category[]): Promise<CsvImpo
             amount: cleanAmount(parseFloat(row.amount_mdl ?? '')),
             months: cleanMonths(parseInt(row.months ?? '', 10)),
             category,
+            // Older files have no schedule columns; those expenses count in every month.
+            ...withSchedule(row.start_month, /^(yes|true|1)$/i.test((row.one_off ?? '').trim())),
           });
         }
 

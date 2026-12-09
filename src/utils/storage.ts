@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { AppData, Category, CurrencyCode, CURRENCIES, ExchangeRates, Expense } from '../types';
+import { cleanMonthKey } from './months';
 import { DEFAULT_CATEGORIES, DEFAULT_EXCHANGE_RATES, CATEGORY_PALETTE } from '../constants';
 
 const KEY = 'expense-tracker-v2';
@@ -55,6 +56,15 @@ function normalizeCategories(raw: unknown): Category[] {
   return cats.length > 0 ? cats : DEFAULT_CATEGORIES;
 }
 
+/** The optional schedule fields of an Expense, left out entirely when unset. */
+export function withSchedule(startMonth: unknown, oneOff: unknown): Pick<Expense, 'startMonth' | 'oneOff'> {
+  const start = cleanMonthKey(startMonth);
+  return {
+    ...(start ? { startMonth: start } : {}),
+    ...(oneOff === true ? { oneOff: true } : {}),
+  };
+}
+
 function normalizeExpenses(raw: unknown, categories: Category[]): Expense[] {
   if (!Array.isArray(raw)) return [];
   const known = new Set(categories.map((c) => c.id));
@@ -66,6 +76,7 @@ function normalizeExpenses(raw: unknown, categories: Category[]): Expense[] {
       amount: cleanAmount(e.amount),
       months: cleanMonths(e.months ?? 1),
       category: e.category as string,
+      ...withSchedule(e.startMonth, e.oneOff),
     }));
 }
 

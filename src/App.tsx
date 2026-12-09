@@ -17,6 +17,9 @@ import ExpenseTable from './components/ExpenseTable';
 import ExpenseList from './components/ExpenseList';
 import ExpenseChart from './components/ExpenseChart';
 import SettingsDialog from './components/SettingsDialog';
+import MonthBar from './components/MonthBar';
+import MonthPayments from './components/MonthPayments';
+import { MonthKey, currentMonth, addMonths, isActiveIn } from './utils/months';
 
 import { Expense, Category, CurrencyCode, ExchangeRates, CURRENCY_SYMBOLS, AppData } from './types';
 import { DEFAULT_CATEGORIES, DEFAULT_EXCHANGE_RATES } from './constants';
@@ -44,6 +47,9 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  // Month being viewed. Not saved: the page always opens on the current month.
+  const [thisMonth] = useState<MonthKey>(currentMonth);
+  const [viewMonth, setViewMonth] = useState<MonthKey>(thisMonth);
   // Phones (< 600px) get the compact header, the card list and full-screen dialogs.
   const isPhone = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
   const fileRef = useRef<HTMLInputElement>(null);
@@ -124,6 +130,19 @@ export default function App() {
     persist({ expenses: next });
   }
 
+  // The table and list only see the expenses of the viewed month. Merge their edits back into
+  // the full list, keeping the hidden ones and the original order.
+  function handleMonthExpensesChange(nextVisible: Expense[]) {
+    const byId = new Map(nextVisible.map((e) => [e.id, e]));
+    const known = new Set(expenses.map((e) => e.id));
+    const merged = expenses.flatMap((e) => {
+      if (!isActiveIn(e, viewMonth)) return [e];
+      const updated = byId.get(e.id);
+      return updated ? [updated] : []; // missing = deleted
+    });
+    handleExpensesChange([...merged, ...nextVisible.filter((e) => !known.has(e.id))]);
+  }
+
   // ── categories ───────────────────────────────────────────────────
   function handleAddCategory(name: string) {
     const usedIndices = new Set(categories.map((c) => c.colorIndex));
@@ -172,7 +191,9 @@ export default function App() {
   }
 
   // ── derived ──────────────────────────────────────────────────────
-  const totalEffectiveMDL = expenses.reduce((s, e) => s + e.amount / e.months, 0);
+  const monthExpenses = expenses.filter((e) => isActiveIn(e, viewMonth));
+  const totalEffectiveMDL = monthExpenses.reduce((s, e) => s + e.amount / e.months, 0);
+  const relative = viewMonth === thisMonth ? 'this' : viewMonth === addMonths(thisMonth, 1) ? 'next' : null;
   const remainingMDL = salaryMDL - totalEffectiveMDL;
   const sym = CURRENCY_SYMBOLS[activeCurrency];
 
@@ -255,6 +276,8 @@ export default function App() {
       </AppBar>
 
       <Container maxWidth="xl" sx={{ py: { xs: 1.5, sm: 3 }, px: { xs: 1, sm: 3 } }}>
+        <MonthBar month={viewMonth} current={thisMonth} onChange={setViewMonth} />
+
         {/* Salary bar */}
         {isPhone ? (
           <Paper sx={{ p: 1.5, mb: 1.5 }}>
@@ -326,9 +349,18 @@ export default function App() {
         {/* Two-column layout on desktop; on phones the list comes before the chart */}
         <Grid container spacing={{ xs: 1.5, sm: 3 }} sx={{ alignItems: 'flex-start' }}>
           <Grid size={{ xs: 12, md: 5 }} sx={{ order: { xs: 2, sm: 0 } }}>
-            <ExpenseChart
+            <MonthPayments
+              month={viewMonth}
+              relative={relative}
               salary={salaryMDL}
               expenses={expenses}
+              categories={categories}
+              activeCurrency={activeCurrency}
+              exchangeRates={exchangeRates}
+            />
+            <ExpenseChart
+              salary={salaryMDL}
+              expenses={monthExpenses}
               categories={categories}
               activeCurrency={activeCurrency}
               exchangeRates={exchangeRates}
@@ -338,20 +370,22 @@ export default function App() {
             {isPhone ? (
               <ExpenseList
                 salary={salaryMDL}
-                expenses={expenses}
+                expenses={monthExpenses}
                 categories={categories}
                 activeCurrency={activeCurrency}
                 exchangeRates={exchangeRates}
-                onChange={handleExpensesChange}
+                month={viewMonth}
+                onChange={handleMonthExpensesChange}
               />
             ) : (
               <ExpenseTable
                 salary={salaryMDL}
-                expenses={expenses}
+                expenses={monthExpenses}
                 categories={categories}
                 activeCurrency={activeCurrency}
                 exchangeRates={exchangeRates}
-                onChange={handleExpensesChange}
+                month={viewMonth}
+                onChange={handleMonthExpensesChange}
               />
             )}
           </Grid>
