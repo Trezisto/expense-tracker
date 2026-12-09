@@ -43,13 +43,33 @@ function normalizeRates(raw: unknown): ExchangeRates {
   };
 }
 
+const ID_TIMESTAMP = /-\d{10,}$/;
+
+/** Older exports have no category_name column: "groceries-1733581234567" → "Groceries". */
+export function categoryNameFromId(id: string): string {
+  const base = id.replace(ID_TIMESTAMP, '').replace(/-/g, ' ');
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
+
+/**
+ * Early CSV imports named categories after their id, so "subscriptions-1733581234567" came back
+ * as "Subscriptions-1733581234567" and later exports carried that name along. Strip the timestamp
+ * from names that are just the id; any other name is the user's and is left alone.
+ */
+export function repairCategoryName(id: string, name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return categoryNameFromId(id);
+  if (ID_TIMESTAMP.test(id) && trimmed.toLowerCase() === id.toLowerCase()) return categoryNameFromId(id);
+  return trimmed;
+}
+
 function normalizeCategories(raw: unknown): Category[] {
   if (!Array.isArray(raw)) return DEFAULT_CATEGORIES;
   const cats = raw
     .filter((c): c is Record<string, unknown> => isObj(c) && typeof c.id === 'string' && c.id !== '')
     .map((c, i) => ({
       id: c.id as string,
-      name: typeof c.name === 'string' ? c.name : (c.id as string),
+      name: repairCategoryName(c.id as string, typeof c.name === 'string' ? c.name : ''),
       colorIndex: Number.isInteger(c.colorIndex) ? Math.abs(c.colorIndex as number) % CATEGORY_PALETTE.length : i % CATEGORY_PALETTE.length,
     }));
   return cats.length > 0 ? cats : DEFAULT_CATEGORIES;

@@ -6,6 +6,9 @@ import {
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import DeleteIcon from '@mui/icons-material/Delete';
+import EditIcon from '@mui/icons-material/Edit';
+import CheckIcon from '@mui/icons-material/Check';
+import CloseIcon from '@mui/icons-material/Close';
 import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { ExchangeRates, Category, Expense } from '../types';
@@ -22,11 +25,12 @@ interface Props {
   /** Removes the category AND all expenses belonging to it. */
   onDeleteCategory: (catId: string) => void;
   onAddCategory: (name: string) => void;
+  onRenameCategory: (catId: string, name: string) => void;
 }
 
 export default function SettingsDialog({
   open, onClose, exchangeRates, onRatesChange,
-  categories, expenses, onDeleteCategory, onAddCategory,
+  categories, expenses, onDeleteCategory, onAddCategory, onRenameCategory,
 }: Props) {
   const [usdVal, setUsdVal] = useState(String(exchangeRates.perUnitMDL.USD));
   const [eurVal, setEurVal] = useState(String(exchangeRates.perUnitMDL.EUR));
@@ -34,6 +38,8 @@ export default function SettingsDialog({
   const [fetchErr, setFetchErr] = useState<string | null>(null);
   const [newCatName, setNewCatName] = useState('');
   const [warnCat, setWarnCat] = useState<Category | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
   const theme = useTheme();
   const isPhone = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
 
@@ -43,6 +49,7 @@ export default function SettingsDialog({
     if (open) {
       setUsdVal(String(exchangeRates.perUnitMDL.USD));
       setEurVal(String(exchangeRates.perUnitMDL.EUR));
+      setEditingId(null);
     }
   }, [open, exchangeRates]);
 
@@ -79,6 +86,16 @@ export default function SettingsDialog({
 
   function confirmDelete() {
     if (warnCat) { onDeleteCategory(warnCat.id); setWarnCat(null); }
+  }
+
+  function startRename(cat: Category) {
+    setEditingId(cat.id);
+    setEditName(cat.name);
+  }
+
+  function saveRename() {
+    if (editingId && editName.trim()) onRenameCategory(editingId, editName);
+    setEditingId(null);
   }
 
   function addCategory() {
@@ -161,23 +178,57 @@ export default function SettingsDialog({
             {categories.map((cat) => {
               const palette = CATEGORY_PALETTE[cat.colorIndex % CATEGORY_PALETTE.length];
               const count = expenses.filter((e) => e.category === cat.id).length;
+              const editing = editingId === cat.id;
               return (
                 <ListItem
                   key={cat.id}
                   disablePadding
-                  sx={{ mb: 0.5, px: 1, borderRadius: 1, bgcolor: palette.headerBg }}
-                  secondaryAction={
-                    <IconButton edge="end" size="small" color="error" onClick={() => tryDelete(cat)}>
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
-                  }
+                  sx={{ mb: 0.5, px: 1, py: editing ? 0.75 : 0, borderRadius: 1, bgcolor: palette.headerBg, pr: editing ? 1 : 10 }}
+                  secondaryAction={editing ? undefined : (
+                    <>
+                      <Tooltip title="Rename">
+                        <IconButton size="small" onClick={() => startRename(cat)} aria-label={`Rename ${cat.name}`}>
+                          <EditIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title="Delete">
+                        <IconButton edge="end" size="small" color="error" onClick={() => tryDelete(cat)} aria-label={`Delete ${cat.name}`}>
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    </>
+                  )}
                 >
                   <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: palette.pieFills[0], mr: 1.5, flexShrink: 0 }} />
-                  <ListItemText
-                    primary={cat.name}
-                    secondary={count > 0 ? `${count} expense${count !== 1 ? 's' : ''}` : 'No expenses yet'}
-                    slotProps={{ primary: { sx: { fontWeight: 500 } } }}
-                  />
+                  {editing ? (
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: 1 }}>
+                      <TextField
+                        size="small"
+                        autoFocus
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') saveRename();
+                          if (e.key === 'Escape') { e.stopPropagation(); setEditingId(null); }
+                        }}
+                        slotProps={{ htmlInput: { 'aria-label': 'Category name', maxLength: 60 } }}
+                        sx={{ flex: 1, bgcolor: 'background.paper' }}
+                      />
+                      <IconButton size="small" color="primary" onClick={saveRename} disabled={!editName.trim()} aria-label="Save name">
+                        <CheckIcon fontSize="small" />
+                      </IconButton>
+                      <IconButton size="small" onClick={() => setEditingId(null)} aria-label="Cancel rename">
+                        <CloseIcon fontSize="small" />
+                      </IconButton>
+                    </Box>
+                  ) : (
+                    <ListItemText
+                      primary={cat.name}
+                      secondary={count > 0 ? `${count} expense${count !== 1 ? 's' : ''}` : 'No expenses yet'}
+                      onDoubleClick={() => startRename(cat)}
+                      slotProps={{ primary: { sx: { fontWeight: 500, overflowWrap: 'anywhere' } } }}
+                    />
+                  )}
                 </ListItem>
               );
             })}

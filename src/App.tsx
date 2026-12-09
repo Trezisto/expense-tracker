@@ -139,6 +139,14 @@ export default function App() {
     persist({ categories: next });
   }
 
+  function handleRenameCategory(catId: string, name: string) {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const next = categories.map((c) => (c.id === catId ? { ...c, name: trimmed } : c));
+    setCategories(next);
+    persist({ categories: next });
+  }
+
   function handleDeleteCategory(catId: string) {
     const nextCats = categories.filter((c) => c.id !== catId);
     const nextExps = expenses.filter((e) => e.category !== catId);
@@ -371,6 +379,7 @@ export default function App() {
         expenses={expenses}
         onDeleteCategory={handleDeleteCategory}
         onAddCategory={handleAddCategory}
+        onRenameCategory={handleRenameCategory}
       />
     </ThemeProvider>
   );
