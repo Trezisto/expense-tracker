@@ -1,6 +1,6 @@
 import Papa from 'papaparse';
 import { v4 as uuidv4 } from 'uuid';
-import { Expense, AppData, Category } from '../types';
+import { Expense, AppData, Category, CurrencyCode, CURRENCIES } from '../types';
 import { CATEGORY_PALETTE } from '../constants';
 import { cleanAmount, cleanMonths } from './storage';
 
@@ -43,7 +43,8 @@ export function exportToCsv(data: AppData): void {
   const catName = new Map(data.categories.map((c) => [c.id, c.name]));
 
   const rows = [
-    { name: SALARY_ROW, amount_mdl: String(data.salary), months: '1', category: '', category_name: '', monthly_pct: '100.00%' },
+    // category_name on the salary row carries the salary as paid, e.g. "EUR 1500".
+    { name: SALARY_ROW, amount_mdl: String(data.salary), months: '1', category: '', category_name: `${data.salaryCurrency} ${data.salaryAmount}`, monthly_pct: '100.00%' },
     ...data.expenses.map((e) => ({
       name: escapeFormula(e.name),
       amount_mdl: String(e.amount),
@@ -70,6 +71,8 @@ export function exportToCsv(data: AppData): void {
 
 export interface CsvImportResult {
   salary: number;
+  salaryAmount: number;
+  salaryCurrency: CurrencyCode;
   expenses: Expense[];
   /** `existing` plus any category the file references that isn't there yet. */
   categories: Category[];
@@ -98,6 +101,8 @@ export function importFromCsv(file: File, existing: Category[]): Promise<CsvImpo
         }
 
         let salary = 0;
+        let salaryAmount = 0;
+        let salaryCurrency: CurrencyCode = 'MDL';
         const expenses: Expense[] = [];
         const fileCatNames = new Map<string, string>();
 
@@ -106,7 +111,18 @@ export function importFromCsv(file: File, existing: Category[]): Promise<CsvImpo
           const category = unescapeFormula(row.category).trim();
           if (!category) {
             // Special rows have no category; anything else without one can't be placed.
-            if (name === SALARY_ROW) salary = cleanAmount(parseFloat(row.amount_mdl ?? ''));
+            if (name === SALARY_ROW) {
+              salary = cleanAmount(parseFloat(row.amount_mdl ?? ''));
+              // Older files have no "EUR 1500" here: their salary is fixed in MDL.
+              const m = /^([A-Z]{3}) +([0-9.eE+-]+)$/.exec((row.category_name ?? '').trim());
+              if (m && (CURRENCIES as readonly string[]).includes(m[1])) {
+                salaryCurrency = m[1] as CurrencyCode;
+                salaryAmount = cleanAmount(parseFloat(m[2]));
+              } else {
+                salaryCurrency = 'MDL';
+                salaryAmount = salary;
+              }
+            }
             continue;
           }
           if (!fileCatNames.has(category)) {
@@ -133,7 +149,7 @@ export function importFromCsv(file: File, existing: Category[]): Promise<CsvImpo
           categories.push({ id, name: fileName || categoryNameFromId(id), colorIndex });
         }
 
-        resolve({ salary, expenses, categories });
+        resolve({ salary, salaryAmount, salaryCurrency, expenses, categories });
       },
       error: (err) => reject(err),
     });
