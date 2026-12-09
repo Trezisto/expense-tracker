@@ -2,7 +2,7 @@ import Papa from 'papaparse';
 import { v4 as uuidv4 } from 'uuid';
 import { Expense, AppData, Category } from '../types';
 import { CATEGORY_PALETTE } from '../constants';
-import { cleanAmount, cleanMonths } from './storage';
+import { cleanAmount, cleanMonths, repairCategoryName } from './storage';
 
 interface CsvRow {
   name?: string;
@@ -130,7 +130,7 @@ export function importFromCsv(file: File, existing: Category[]): Promise<CsvImpo
           while (usedColors.has(colorIndex) && colorIndex < CATEGORY_PALETTE.length) colorIndex++;
           colorIndex %= CATEGORY_PALETTE.length;
           usedColors.add(colorIndex);
-          categories.push({ id, name: fileName || categoryNameFromId(id), colorIndex });
+          categories.push({ id, name: repairCategoryName(id, fileName), colorIndex });
         }
 
         resolve({ salary, expenses, categories });
@@ -138,10 +138,4 @@ export function importFromCsv(file: File, existing: Category[]): Promise<CsvImpo
       error: (err) => reject(err),
     });
   });
-}
-
-/** Older exports have no category_name column: "groceries-1733581234567" → "Groceries". */
-function categoryNameFromId(id: string): string {
-  const base = id.replace(/-\d{10,}$/, '').replace(/-/g, ' ');
-  return base.charAt(0).toUpperCase() + base.slice(1);
 }
