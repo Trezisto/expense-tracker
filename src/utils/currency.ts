@@ -25,6 +25,38 @@ export async function fetchLiveRates(): Promise<{ USD: number; EUR: number }> {
   };
 }
 
+/**
+ * Rates for one past date, from the free fawazahmed0 currency-api (daily snapshots, no key,
+ * CORS-enabled), with its Cloudflare mirror as a fallback. Returns perUnitMDL values.
+ */
+export async function fetchRatesOn(date: string): Promise<{ USD: number; EUR: number }> {
+  const urls = [
+    `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${date}/v1/currencies/mdl.min.json`,
+    `https://${date}.currency-api.pages.dev/v1/currencies/mdl.min.json`,
+  ];
+  let lastErr: unknown = null;
+  for (const url of urls) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      // Rates are "1 MDL = X foreign" → invert to "1 foreign = Y MDL".
+      const usd = Number(json?.mdl?.usd);
+      const eur = Number(json?.mdl?.eur);
+      if (!(usd > 0 && Number.isFinite(usd)) || !(eur > 0 && Number.isFinite(eur))) {
+        throw new Error('Response is missing USD or EUR');
+      }
+      return {
+        USD: Math.round((1 / usd) * 10000) / 10000,
+        EUR: Math.round((1 / eur) * 10000) / 10000,
+      };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Could not fetch rates');
+}
+
 export function isStale(fetchedAt: string | null): boolean {
   if (!fetchedAt) return true;
   return Date.now() - new Date(fetchedAt).getTime() > STALE_MS;

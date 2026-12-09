@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { AppData, Category, CurrencyCode, CURRENCIES, ExchangeRates, Expense } from '../types';
+import { AppData, Category, CurrencyCode, CURRENCIES, DayRates, ExchangeRates, Expense } from '../types';
 import { DEFAULT_CATEGORIES, DEFAULT_EXCHANGE_RATES, CATEGORY_PALETTE } from '../constants';
 
 const KEY = 'expense-tracker-v2';
@@ -69,17 +69,36 @@ function normalizeExpenses(raw: unknown, categories: Category[]): Expense[] {
     }));
 }
 
+const isCurrency = (v: unknown): v is CurrencyCode => (CURRENCIES as readonly string[]).includes(v as string);
+
+function normalizeSalaryRates(raw: unknown): Record<string, DayRates> {
+  const out: Record<string, DayRates> = {};
+  if (!isObj(raw)) return out;
+  for (const [date, r] of Object.entries(raw)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !isObj(r)) continue;
+    const usd = Number(r.USD);
+    const eur = Number(r.EUR);
+    if (!(usd > 0 && Number.isFinite(usd)) || !(eur > 0 && Number.isFinite(eur))) continue;
+    out[date] = { USD: usd, EUR: eur, ...(r.manual === true ? { manual: true } : {}) };
+  }
+  return out;
+}
+
 /** Turn anything read from storage into a valid AppData, filling gaps from defaults. */
 export function normalizeData(raw: unknown): AppData {
   const obj = isObj(raw) ? raw : {};
   const categories = normalizeCategories(obj.categories);
+  const salary = cleanAmount(obj.salary);
+  // Data saved before salary currencies existed has only the MDL figure: keep it fixed in MDL.
+  const hasCurrency = isCurrency(obj.salaryCurrency);
   return {
-    salary: cleanAmount(obj.salary),
+    salary,
+    salaryAmount: hasCurrency ? cleanAmount(obj.salaryAmount) : salary,
+    salaryCurrency: hasCurrency ? (obj.salaryCurrency as CurrencyCode) : 'MDL',
+    salaryRates: normalizeSalaryRates(obj.salaryRates),
     expenses: normalizeExpenses(obj.expenses, categories),
     categories,
-    activeCurrency: (CURRENCIES as readonly string[]).includes(obj.activeCurrency as string)
-      ? (obj.activeCurrency as CurrencyCode)
-      : 'MDL',
+    activeCurrency: isCurrency(obj.activeCurrency) ? obj.activeCurrency : 'MDL',
     exchangeRates: normalizeRates(obj.exchangeRates),
   };
 }

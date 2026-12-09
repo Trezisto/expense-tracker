@@ -31,8 +31,25 @@ export interface ExchangeRates {
   fetchedAt: string | null;
 }
 
+/** USD/EUR → MDL rates ("1 X = N MDL") on one day, e.g. the salary conversion date. */
+export interface DayRates {
+  USD: number;
+  EUR: number;
+  /** True when the user typed the rate instead of it coming from the rate service. */
+  manual?: boolean;
+}
+
 export interface AppData {
-  salary: number;          // stored in MDL
+  /**
+   * Salary in MDL, derived from salaryAmount/salaryCurrency at the salary rate (see
+   * src/utils/salary.ts). Everything else (totals, %, CSV amount_mdl) reads this field.
+   */
+  salary: number;
+  /** Salary as the employer pays it, in salaryCurrency. Fixed: it doesn't move with rates. */
+  salaryAmount: number;
+  salaryCurrency: CurrencyCode;
+  /** Rates by date (YYYY-MM-DD), cached so each salary conversion date is fetched once. */
+  salaryRates: Record<string, DayRates>;
   expenses: Expense[];
   categories: Category[];
   activeCurrency: CurrencyCode;

@@ -3,7 +3,7 @@ import {
   Container, Paper, Typography, TextField, Box, Button,
   AppBar, Toolbar, Stack, InputAdornment, Grid,
   ToggleButtonGroup, ToggleButton, IconButton, Tooltip, Snackbar, Alert,
-  Menu, MenuItem, ListItemIcon, ListItemText, LinearProgress, useMediaQuery,
+  Menu, MenuItem, ListItemIcon, ListItemText, LinearProgress, useMediaQuery, CircularProgress,
 } from '@mui/material';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
@@ -12,17 +12,21 @@ import DownloadIcon from '@mui/icons-material/Download';
 import SavingsIcon from '@mui/icons-material/Savings';
 import SettingsIcon from '@mui/icons-material/Settings';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import RefreshIcon from '@mui/icons-material/Refresh';
 
 import ExpenseTable from './components/ExpenseTable';
 import ExpenseList from './components/ExpenseList';
 import ExpenseChart from './components/ExpenseChart';
 import SettingsDialog from './components/SettingsDialog';
 
-import { Expense, Category, CurrencyCode, ExchangeRates, CURRENCY_SYMBOLS, AppData } from './types';
+import { Expense, Category, CurrencyCode, ExchangeRates, CURRENCY_SYMBOLS, CURRENCIES, AppData, DayRates } from './types';
 import { DEFAULT_CATEGORIES, DEFAULT_EXCHANGE_RATES } from './constants';
 import { saveData, loadData, cleanAmount } from './utils/storage';
 import { exportToCsv, importFromCsv, CsvImportError } from './utils/csv';
-import { mdlToDisplay, displayToMDL, formatAmt, isStale, fetchLiveRates } from './utils/currency';
+import { formatAmt, isStale, fetchLiveRates, fetchRatesOn } from './utils/currency';
+import {
+  currentSalaryMonth, salaryRateDateFor, salaryRate, salaryToMDL, withDayRates, formatRateDate, formatMonth,
+} from './utils/salary';
 
 const theme = createTheme({
   palette: {
@@ -34,9 +38,20 @@ const theme = createTheme({
 });
 
 export default function App() {
-  // All monetary values stored internally in MDL
-  const [salaryMDL, setSalaryMDL] = useState(0);
+  // Expenses are stored in MDL. Salary is stored as paid (amount + currency) and converted to
+  // MDL at the rate of the 5th of the following month; see utils/salary.ts.
+  const [salaryAmount, setSalaryAmount] = useState(0);
+  const [salaryCurrency, setSalaryCurrency] = useState<CurrencyCode>('MDL');
+  const [salaryRates, setSalaryRates] = useState<Record<string, DayRates>>({});
   const [salaryInput, setSalaryInput] = useState('');
+  const [rateInput, setRateInput] = useState('');
+  const [rateLoading, setRateLoading] = useState(false);
+  const rateRequest = useRef<string | null>(null);
+  // The salary shown is the latest one whose conversion date has passed (on 9 Dec: November's,
+  // at the 5 Dec rate).
+  const salaryMonth = currentSalaryMonth();
+  const rateDate = salaryRateDateFor(salaryMonth);
+
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
   const [activeCurrency, setActiveCurrency] = useState<CurrencyCode>('MDL');
@@ -56,9 +71,10 @@ export default function App() {
   useEffect(() => {
     const stored = loadData();
     if (stored) {
-      setSalaryMDL(stored.salary);
-      const displayVal = mdlToDisplay(stored.salary, stored.activeCurrency, stored.exchangeRates);
-      setSalaryInput(stored.salary > 0 ? displayVal.toFixed(2) : '');
+      setSalaryAmount(stored.salaryAmount);
+      setSalaryCurrency(stored.salaryCurrency);
+      setSalaryRates(stored.salaryRates);
+      setSalaryInput(stored.salaryAmount > 0 ? String(stored.salaryAmount) : '');
       setExpenses(stored.expenses);
       setCategories(stored.categories);
       setActiveCurrency(stored.activeCurrency);
@@ -74,7 +90,7 @@ export default function App() {
             setExchangeRates(fresh);
             // Save on top of the latest state, not the page-load snapshot, so edits made
             // while the request was in flight aren't overwritten.
-            save({ ...(latestRef.current ?? stored), exchangeRates: fresh });
+            save(snapshot({ ...(latestRef.current ?? stored), exchangeRates: fresh }));
           })
           .catch(() => { /* silent — user can refresh manually in Settings */ });
       }
@@ -82,8 +98,15 @@ export default function App() {
   }, []);
 
   // ── helpers ──────────────────────────────────────────────────────
+  /** State merged with `overrides`; `salary` (MDL) is always recomputed from the merged fields. */
   function snapshot(overrides: Partial<AppData> = {}): AppData {
-    return { salary: salaryMDL, expenses, categories, activeCurrency, exchangeRates, ...overrides };
+    const merged = {
+      salaryAmount, salaryCurrency, salaryRates, expenses, categories, activeCurrency, exchangeRates, ...overrides,
+    };
+    return {
+      ...merged,
+      salary: salaryToMDL(merged.salaryAmount, merged.salaryCurrency, rateDate, merged.salaryRates, merged.exchangeRates),
+    };
   }
   function save(data: AppData) {
     if (!saveData(data)) setNotice('Could not save: browser storage is full or unavailable. Changes will be lost on reload.');
@@ -91,19 +114,63 @@ export default function App() {
   function persist(overrides: Partial<AppData> = {}) { save(snapshot(overrides)); }
 
   // ── salary ───────────────────────────────────────────────────────
+  const { rate: salaryRateValue, exact: salaryRateExact } = salaryRate(salaryCurrency, rateDate, salaryRates, exchangeRates);
+  const salaryMDL = salaryToMDL(salaryAmount, salaryCurrency, rateDate, salaryRates, exchangeRates);
+
   function handleSalaryInput(raw: string) {
     setSalaryInput(raw);
-    const newMDL = cleanAmount(displayToMDL(parseFloat(raw) || 0, activeCurrency, exchangeRates));
-    setSalaryMDL(newMDL);
-    persist({ salary: newMDL });
+    const amount = cleanAmount(parseFloat(raw) || 0);
+    setSalaryAmount(amount);
+    persist({ salaryAmount: amount });
   }
 
-  // Re-express salary in new currency whenever currency or rates change
+  function handleSalaryCurrency(cur: CurrencyCode) {
+    // The number stays as typed: the user is saying which currency they're paid in.
+    setSalaryCurrency(cur);
+    persist({ salaryCurrency: cur });
+  }
+
+  /** Fetch the rates for the conversion date and save them on top of the latest state. */
+  function loadSalaryRate(date: string, force = false) {
+    if (rateRequest.current === date) return;
+    rateRequest.current = date;
+    setRateLoading(true);
+    fetchRatesOn(date)
+      .then(({ USD, EUR }) => {
+        const latest = latestRef.current ?? snapshot();
+        if (!force && latest.salaryRates[date]) return; // typed in by the user meanwhile
+        const nextRates = withDayRates(latest.salaryRates, date, { USD, EUR });
+        setSalaryRates(nextRates);
+        save(snapshot({ ...latest, salaryRates: nextRates }));
+      })
+      .catch(() => {
+        if (force) setNotice(`Could not fetch the ${formatRateDate(date)} rate. You can type it in instead.`);
+      })
+      .finally(() => {
+        rateRequest.current = null;
+        setRateLoading(false);
+      });
+  }
+
+  // A foreign-currency salary needs the rate of its conversion date; fetch it once and keep it.
   useEffect(() => {
-    if (salaryMDL > 0) {
-      setSalaryInput(mdlToDisplay(salaryMDL, activeCurrency, exchangeRates).toFixed(2));
-    }
-  }, [activeCurrency, exchangeRates]);
+    if (salaryCurrency !== 'MDL' && !salaryRates[rateDate]) loadSalaryRate(rateDate);
+  }, [salaryCurrency, rateDate, salaryRates]);
+
+  // Keep the rate field in step with the rate in use, without fighting the user's typing.
+  useEffect(() => {
+    if (salaryCurrency !== 'MDL' && parseFloat(rateInput) !== salaryRateValue) setRateInput(String(salaryRateValue));
+  }, [salaryCurrency, salaryRateValue]);
+
+  function handleRateInput(raw: string) {
+    setRateInput(raw);
+    const val = parseFloat(raw);
+    if (salaryCurrency === 'MDL' || !(val > 0 && Number.isFinite(val))) return;
+    const base = salaryRates[rateDate] ?? { USD: exchangeRates.perUnitMDL.USD, EUR: exchangeRates.perUnitMDL.EUR };
+    const next = withDayRates(salaryRates, rateDate, { ...base, [salaryCurrency]: val, manual: true });
+    setSalaryRates(next);
+    persist({ salaryRates: next });
+  }
 
   // ── currency ─────────────────────────────────────────────────────
   function handleCurrencyChange(_: React.MouseEvent, val: CurrencyCode | null) {
@@ -160,9 +227,15 @@ export default function App() {
         `Replace your current salary and ${expenses.length} expense(s) with ${imported.expenses.length} expense(s) from "${file.name}"?`,
       )) return;
       // Currency and exchange rates are kept; only salary, expenses and categories change.
-      const next: AppData = { ...snapshot(), ...imported };
-      setSalaryMDL(next.salary);
-      setSalaryInput(next.salary > 0 ? mdlToDisplay(next.salary, next.activeCurrency, next.exchangeRates).toFixed(2) : '');
+      const next: AppData = snapshot({
+        salaryAmount: imported.salaryAmount,
+        salaryCurrency: imported.salaryCurrency,
+        expenses: imported.expenses,
+        categories: imported.categories,
+      });
+      setSalaryAmount(next.salaryAmount);
+      setSalaryCurrency(next.salaryCurrency);
+      setSalaryInput(next.salaryAmount > 0 ? String(next.salaryAmount) : '');
       setExpenses(next.expenses);
       setCategories(next.categories);
       save(next);
@@ -174,7 +247,52 @@ export default function App() {
   // ── derived ──────────────────────────────────────────────────────
   const totalEffectiveMDL = expenses.reduce((s, e) => s + e.amount / e.months, 0);
   const remainingMDL = salaryMDL - totalEffectiveMDL;
-  const sym = CURRENCY_SYMBOLS[activeCurrency];
+  const salarySym = CURRENCY_SYMBOLS[salaryCurrency];
+
+  const salaryCurrencyPicker = (
+    <TextField
+      select
+      value={salaryCurrency}
+      onChange={(e) => handleSalaryCurrency(e.target.value as CurrencyCode)}
+      size={isPhone ? 'medium' : 'small'}
+      aria-label="Salary currency"
+      slotProps={{ htmlInput: { 'aria-label': 'Salary currency' } }}
+      sx={{ width: 96, flexShrink: 0 }}
+    >
+      {CURRENCIES.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+    </TextField>
+  );
+
+  // For a foreign-currency salary: what it's worth in MDL, and the editable rate behind it.
+  const salaryRateLine = salaryCurrency !== 'MDL' && (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+        {formatMonth(salaryMonth)} salary at the {formatRateDate(rateDate)} rate: 1 {salarySym} =
+      </Typography>
+      <TextField
+        value={rateInput}
+        onChange={(e) => handleRateInput(e.target.value)}
+        type="number"
+        size="small"
+        slotProps={{
+          htmlInput: { min: 0, step: 'any', inputMode: 'decimal', 'aria-label': `MDL per ${salaryCurrency} on ${rateDate}` },
+          input: { endAdornment: <InputAdornment position="end">L</InputAdornment> },
+        }}
+        sx={{ width: 130 }}
+      />
+      <Tooltip title={`Fetch the ${formatRateDate(rateDate)} rate again`}>
+        <span>
+          <IconButton size="small" aria-label="Fetch salary rate" disabled={rateLoading} onClick={() => loadSalaryRate(rateDate, true)}>
+            {rateLoading ? <CircularProgress size={18} /> : <RefreshIcon fontSize="small" />}
+          </IconButton>
+        </span>
+      </Tooltip>
+      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+        = {formatAmt(salaryMDL, 'MDL', exchangeRates)}
+        {!salaryRateExact && ` (today's rate until the ${formatRateDate(rateDate)} rate loads)`}
+      </Typography>
+    </Box>
+  );
 
   return (
     <ThemeProvider theme={theme}>
@@ -258,18 +376,22 @@ export default function App() {
         {/* Salary bar */}
         {isPhone ? (
           <Paper sx={{ p: 1.5, mb: 1.5 }}>
-            <TextField
-              label="Monthly salary"
-              value={salaryInput}
-              onChange={(e) => handleSalaryInput(e.target.value)}
-              type="number"
-              placeholder="0"
-              fullWidth
-              slotProps={{
-                htmlInput: { min: 0, step: 'any', inputMode: 'decimal' },
-                input: { startAdornment: <InputAdornment position="start">{sym}</InputAdornment> },
-              }}
-            />
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              <TextField
+                label="Monthly salary"
+                value={salaryInput}
+                onChange={(e) => handleSalaryInput(e.target.value)}
+                type="number"
+                placeholder="0"
+                fullWidth
+                slotProps={{
+                  htmlInput: { min: 0, step: 'any', inputMode: 'decimal' },
+                  input: { startAdornment: <InputAdornment position="start">{salarySym}</InputAdornment> },
+                }}
+              />
+              {salaryCurrencyPicker}
+            </Box>
+            {salaryRateLine && <Box sx={{ mt: 1 }}>{salaryRateLine}</Box>}
             {salaryMDL > 0 && (
               <Box sx={{ mt: 1.5 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
@@ -298,18 +420,22 @@ export default function App() {
             <Typography variant="subtitle1" sx={{ fontWeight: 600, minWidth: 140 }}>
               Monthly Salary
             </Typography>
-            <TextField
-              value={salaryInput}
-              onChange={(e) => handleSalaryInput(e.target.value)}
-              type="number"
-              size="small"
-              placeholder="0"
-              slotProps={{
-                htmlInput: { min: 0, step: 100, inputMode: 'decimal' },
-                input: { startAdornment: <InputAdornment position="start">{sym}</InputAdornment> },
-              }}
-              sx={{ maxWidth: 220 }}
-            />
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              <TextField
+                value={salaryInput}
+                onChange={(e) => handleSalaryInput(e.target.value)}
+                type="number"
+                size="small"
+                placeholder="0"
+                slotProps={{
+                  htmlInput: { min: 0, step: 100, inputMode: 'decimal', 'aria-label': 'Monthly salary' },
+                  input: { startAdornment: <InputAdornment position="start">{salarySym}</InputAdornment> },
+                }}
+                sx={{ maxWidth: 220 }}
+              />
+              {salaryCurrencyPicker}
+            </Box>
+            {salaryRateLine}
             {salaryMDL > 0 && (
               <Box sx={{ ml: 'auto', textAlign: 'right' }}>
                 <Typography variant="caption" color="text.secondary">Monthly total spent</Typography>
