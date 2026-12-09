@@ -8,6 +8,7 @@ import { Expense, Category, CurrencyCode, ExchangeRates } from '../types';
 import { CATEGORY_PALETTE } from '../constants';
 import { formatAmt } from '../utils/currency';
 import ExpenseEditDialog from './ExpenseEditDialog';
+import { MonthKey, scheduleCaption } from '../utils/months';
 
 interface Props {
   salary: number; // MDL
@@ -15,6 +16,8 @@ interface Props {
   categories: Category[];
   activeCurrency: CurrencyCode;
   exchangeRates: ExchangeRates;
+  /** The month being viewed; new expenses start in it. */
+  month: MonthKey;
   onChange: (expenses: Expense[]) => void;
 }
 
@@ -27,7 +30,7 @@ function pct(effectiveMDL: number, salaryMDL: number): string {
  * Phone layout of the expenses: one card per category with one tappable row per expense.
  * Editing happens in a full-screen dialog instead of inline. Wider screens use ExpenseTable.
  */
-export default function ExpenseList({ salary, expenses, categories, activeCurrency, exchangeRates, onChange }: Props) {
+export default function ExpenseList({ salary, expenses, categories, activeCurrency, exchangeRates, month, onChange }: Props) {
   const [editing, setEditing] = useState<{ expense: Expense; isNew: boolean } | null>(null);
 
   const totalEffectiveMDL = expenses.reduce((s, e) => s + e.amount / e.months, 0);
@@ -80,6 +83,7 @@ export default function ExpenseList({ salary, expenses, categories, activeCurren
             <List disablePadding>
               {catExpenses.map((exp, i) => {
                 const effectiveMDL = exp.amount / exp.months;
+                const caption = scheduleCaption(exp, month);
                 return (
                   <Box key={exp.id}>
                     {i > 0 && <Divider component="div" />}
@@ -94,6 +98,11 @@ export default function ExpenseList({ salary, expenses, categories, activeCurren
                         {exp.months > 1 && (
                           <Typography variant="caption" sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>
                             {fmt(exp.amount)} ÷ {exp.months} mo
+                          </Typography>
+                        )}
+                        {caption && (
+                          <Typography variant="caption" component="div" sx={{ color: 'text.secondary' }}>
+                            {caption}
                           </Typography>
                         )}
                       </Box>
@@ -115,7 +124,7 @@ export default function ExpenseList({ salary, expenses, categories, activeCurren
               fullWidth
               startIcon={<AddIcon />}
               onClick={() => setEditing({
-                expense: { id: uuidv4(), name: '', amount: 0, months: 1, category: cat.id },
+                expense: { id: uuidv4(), name: '', amount: 0, months: 1, category: cat.id, startMonth: month },
                 isNew: true,
               })}
               sx={{ color: accent, minHeight: 44, borderTop: catExpenses.length > 0 ? 1 : 0, borderColor: 'divider', borderRadius: 0 }}

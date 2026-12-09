@@ -5,6 +5,9 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
+import EventRepeatIcon from '@mui/icons-material/EventRepeat';
+import ExpenseEditDialog from './ExpenseEditDialog';
+import { MonthKey, scheduleCaption } from '../utils/months';
 import { Expense, Category, CurrencyCode, ExchangeRates, CURRENCY_SYMBOLS } from '../types';
 import { CATEGORY_PALETTE } from '../constants';
 import { mdlToDisplay, displayToMDL, formatAmt } from '../utils/currency';
@@ -17,6 +20,8 @@ interface Props {
   categories: Category[];
   activeCurrency: CurrencyCode;
   exchangeRates: ExchangeRates;
+  /** The month being viewed; new expenses start in it. */
+  month: MonthKey;
   onChange: (expenses: Expense[]) => void;
 }
 
@@ -38,7 +43,7 @@ function pct(effectiveMDL: number, salaryMDL: number): string {
 function SectionHeader({ label, bg }: { label: string; bg: string }) {
   return (
     <TableRow>
-      <TableCell colSpan={5} sx={{ py: 0.75, px: 2, bgcolor: bg, borderBottom: 'none' }}>
+      <TableCell colSpan={4} sx={{ py: 0.75, px: 2, bgcolor: bg, borderBottom: 'none' }}>
         <Typography variant="caption" sx={{ fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>
           {label}
         </Typography>
@@ -47,8 +52,10 @@ function SectionHeader({ label, bg }: { label: string; bg: string }) {
   );
 }
 
-export default function ExpenseTable({ salary, expenses, categories, activeCurrency, exchangeRates, onChange }: Props) {
+export default function ExpenseTable({ salary, expenses, categories, activeCurrency, exchangeRates, month, onChange }: Props) {
   const [edit, setEdit] = useState<EditState | null>(null);
+  // Expense whose schedule (first payment month, one-off) is open in the dialog.
+  const [scheduling, setScheduling] = useState<Expense | null>(null);
 
   // Close amount editing when currency changes (values in the input would be stale)
   useEffect(() => {
@@ -61,7 +68,7 @@ export default function ExpenseTable({ salary, expenses, categories, activeCurre
 
   // ── mutations ────────────────────────────────────────────────────
   function add(categoryId: string) {
-    const newExp: Expense = { id: uuidv4(), name: '', amount: 0, months: 1, category: categoryId };
+    const newExp: Expense = { id: uuidv4(), name: '', amount: 0, months: 1, category: categoryId, startMonth: month };
     onChange([...expenses, newExp]);
     setTimeout(() => setEdit({ id: newExp.id, field: 'name', nameVal: '', amountVal: '', amountInit: '', monthsVal: '1' }), 0);
   }
@@ -109,6 +116,7 @@ export default function ExpenseTable({ salary, expenses, categories, activeCurre
       const effectiveMDL = exp.amount / exp.months;
       const editingName = edit?.id === exp.id && edit.field === 'name';
       const editingAmt = edit?.id === exp.id && edit.field === 'amount';
+      const caption = scheduleCaption(exp, month);
 
       return (
         <TableRow key={exp.id} hover>
@@ -124,10 +132,13 @@ export default function ExpenseTable({ salary, expenses, categories, activeCurre
                 placeholder="Expense name"
               />
             ) : (
-              <Box onClick={() => startNameEdit(exp)} sx={{ cursor: 'pointer', minHeight: 32, display: 'flex', alignItems: 'center' }}>
-                <Typography color={exp.name ? 'text.primary' : 'text.disabled'}>
+              <Box onClick={() => startNameEdit(exp)} sx={{ cursor: 'pointer', minHeight: 32, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                <Typography sx={{ color: exp.name ? 'text.primary' : 'text.disabled' }}>
                   {exp.name || 'Click to name…'}
                 </Typography>
+                {caption && (
+                  <Typography variant="caption" sx={{ color: 'text.secondary' }}>{caption}</Typography>
+                )}
               </Box>
             )}
           </TableCell>
@@ -192,9 +203,14 @@ export default function ExpenseTable({ salary, expenses, categories, activeCurre
             </Typography>
           </TableCell>
 
-          {/* Delete */}
-          <TableCell sx={{ py: 0.5, width: 48 }} align="center">
-            <IconButton size="small" color="error" onClick={() => remove(exp.id)}>
+          {/* Schedule + delete */}
+          <TableCell sx={{ py: 0.5, width: 80, whiteSpace: 'nowrap' }} align="center">
+            <Tooltip title="Payment month">
+              <IconButton size="small" aria-label="Payment month" onClick={() => setScheduling(exp)}>
+                <EventRepeatIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            <IconButton size="small" color="error" aria-label="Delete" onClick={() => remove(exp.id)}>
               <DeleteIcon fontSize="small" />
             </IconButton>
           </TableCell>
@@ -272,6 +288,19 @@ export default function ExpenseTable({ salary, expenses, categories, activeCurre
           </TableBody>
         </Table>
       </TableContainer>
+
+      <ExpenseEditDialog
+        expense={scheduling}
+        isNew={false}
+        categoryName={categories.find((c) => c.id === scheduling?.category)?.name ?? ''}
+        salary={salary}
+        activeCurrency={activeCurrency}
+        exchangeRates={exchangeRates}
+        fullScreen={false}
+        onSave={(exp) => { onChange(expenses.map((e) => (e.id === exp.id ? exp : e))); setScheduling(null); }}
+        onDelete={(id) => { remove(id); setScheduling(null); }}
+        onClose={() => setScheduling(null)}
+      />
     </Paper>
   );
 }

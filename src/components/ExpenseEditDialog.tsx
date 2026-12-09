@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, TextField,
-  InputAdornment, Typography, Stack, Alert,
+  InputAdornment, Typography, Stack, Alert, FormControlLabel, Switch,
 } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import { Expense, CurrencyCode, ExchangeRates, CURRENCY_SYMBOLS } from '../types';
 import { mdlToDisplay, displayToMDL, formatAmt } from '../utils/currency';
 import { cleanAmount, cleanMonths, MAX_MONTHS } from '../utils/storage';
+import { cleanMonthKey, addMonths, formatMonth } from '../utils/months';
 
 interface Props {
   /** The expense being edited, or null when the dialog is closed. */
@@ -20,17 +21,24 @@ interface Props {
   onSave: (expense: Expense) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
+  /** Full-screen on phones; a normal dialog on wider screens. Default true. */
+  fullScreen?: boolean;
 }
 
-/** Full-screen editor used on phones in place of the table's inline editing. */
+/**
+ * Editor for one expense: the whole thing on phones (full-screen), and the schedule
+ * (first payment month, one-off) on wider screens, where the table edits the rest inline.
+ */
 export default function ExpenseEditDialog({
-  expense, isNew, categoryName, salary, activeCurrency, exchangeRates, onSave, onDelete, onClose,
+  expense, isNew, categoryName, salary, activeCurrency, exchangeRates, onSave, onDelete, onClose, fullScreen = true,
 }: Props) {
   const [name, setName] = useState('');
   const [amountVal, setAmountVal] = useState('');
   // amountVal as first shown, to tell a real edit from a rounded round-trip.
   const [amountInit, setAmountInit] = useState('');
   const [monthsVal, setMonthsVal] = useState('1');
+  const [startVal, setStartVal] = useState('');
+  const [oneOff, setOneOff] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
@@ -40,6 +48,8 @@ export default function ExpenseEditDialog({
     setAmountVal(display);
     setAmountInit(display);
     setMonthsVal(String(expense.months));
+    setStartVal(expense.startMonth ?? '');
+    setOneOff(expense.oneOff ?? false);
     setConfirmDelete(false);
   }, [expense, activeCurrency, exchangeRates]);
 
@@ -51,13 +61,31 @@ export default function ExpenseEditDialog({
     : cleanAmount(displayToMDL(parseFloat(amountVal) || 0, activeCurrency, exchangeRates));
   const months = cleanMonths(parseInt(monthsVal, 10));
   const monthlyMDL = amountMDL / months;
+  const startMonth = cleanMonthKey(startVal);
 
   function save() {
-    onSave({ ...expense!, name: name.trim(), amount: amountMDL, months });
+    const { startMonth: _s, oneOff: _o, ...rest } = expense!;
+    onSave({
+      ...rest,
+      name: name.trim(),
+      amount: amountMDL,
+      months,
+      ...(startMonth ? { startMonth } : {}),
+      ...(oneOff ? { oneOff: true } : {}),
+    });
   }
 
+  let scheduleHint: string;
+  if (!startMonth) scheduleHint = 'For a subscription you already have, pick a month it renewed in, not the next one. Empty: counted in every month.';
+  else if (oneOff) scheduleHint = months > 1
+    ? `Paid in ${formatMonth(startMonth, true)}, counted until ${formatMonth(addMonths(startMonth, months - 1), true)}.`
+    : `Paid and counted in ${formatMonth(startMonth, true)} only.`;
+  else scheduleHint = months > 1
+    ? `Paid in ${formatMonth(startMonth, true)}, then every ${months} months. Not counted before ${formatMonth(startMonth, true)}.`
+    : `Paid every month from ${formatMonth(startMonth, true)}.`;
+
   return (
-    <Dialog open fullScreen onClose={onClose}>
+    <Dialog open fullScreen={fullScreen} fullWidth maxWidth="xs" onClose={onClose}>
       <DialogTitle>{isNew ? `New ${categoryName.toLowerCase()} expense` : 'Edit expense'}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2.5} sx={{ pt: 1 }}>
@@ -92,6 +120,19 @@ export default function ExpenseEditDialog({
             = {formatAmt(monthlyMDL, activeCurrency, exchangeRates)} per month
             {salary > 0 && ` · ${((monthlyMDL / salary) * 100).toFixed(2)}% of salary`}
           </Typography>
+          <TextField
+            label="First payment month"
+            value={startVal}
+            type="month"
+            onChange={(e) => setStartVal(e.target.value)}
+            fullWidth
+            helperText={scheduleHint}
+            slotProps={{ inputLabel: { shrink: true }, htmlInput: { placeholder: 'YYYY-MM' } }}
+          />
+          <FormControlLabel
+            control={<Switch checked={oneOff} onChange={(e) => setOneOff(e.target.checked)} />}
+            label="One-off (doesn't renew)"
+          />
 
           {confirmDelete && (
             <Alert
