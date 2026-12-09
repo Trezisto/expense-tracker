@@ -2,8 +2,9 @@ import { useState, useEffect } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, TextField,
   Typography, Box, IconButton, Divider, Alert, CircularProgress, Tooltip,
-  List, ListItem, ListItemText,
+  List, ListItem, ListItemText, useMediaQuery,
 } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -33,6 +34,8 @@ export default function SettingsDialog({
   const [fetchErr, setFetchErr] = useState<string | null>(null);
   const [newCatName, setNewCatName] = useState('');
   const [warnCat, setWarnCat] = useState<Category | null>(null);
+  const theme = useTheme();
+  const isPhone = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
 
   // The dialog stays mounted, so refill the fields from the current rates whenever it opens
   // (rates may have been refreshed at startup or reset since the last time).
@@ -89,7 +92,7 @@ export default function SettingsDialog({
 
   return (
     <>
-      <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth fullScreen={isPhone}>
         <DialogTitle>Settings</DialogTitle>
 
         <DialogContent dividers>
@@ -105,23 +108,23 @@ export default function SettingsDialog({
               value={usdVal}
               size="small"
               type="number"
-              slotProps={{ htmlInput: { min: 0.001, step: 0.001 } }}
+              slotProps={{ htmlInput: { min: 0.001, step: 0.001, inputMode: 'decimal' } }}
               onChange={(e) => setUsdVal(e.target.value)}
               onBlur={() => applyRate('USD', usdVal)}
-              sx={{ width: 170 }}
+              sx={{ width: { xs: '100%', sm: 170 } }}
             />
             <TextField
               label="1 EUR = ? MDL"
               value={eurVal}
               size="small"
               type="number"
-              slotProps={{ htmlInput: { min: 0.001, step: 0.001 } }}
+              slotProps={{ htmlInput: { min: 0.001, step: 0.001, inputMode: 'decimal' } }}
               onChange={(e) => setEurVal(e.target.value)}
               onBlur={() => applyRate('EUR', eurVal)}
-              sx={{ width: 170 }}
+              sx={{ width: { xs: '100%', sm: 170 } }}
             />
             <Tooltip title={stale ? 'Rates may be outdated — click to refresh' : 'Rates are fresh'}>
-              <span>
+              <Box component="span" sx={{ width: { xs: '100%', sm: 'auto' } }}>
                 <Button
                   size="small"
                   variant={stale ? 'contained' : 'outlined'}
@@ -129,10 +132,12 @@ export default function SettingsDialog({
                   startIcon={fetching ? <CircularProgress size={14} color="inherit" /> : <RefreshIcon />}
                   onClick={handleRefresh}
                   disabled={fetching}
+                  fullWidth={isPhone}
+                  sx={{ minHeight: { xs: 44, sm: 'auto' } }}
                 >
                   {fetching ? 'Fetching…' : 'Refresh'}
                 </Button>
-              </span>
+              </Box>
             </Tooltip>
           </Box>
 
@@ -199,7 +204,7 @@ export default function SettingsDialog({
           </Box>
         </DialogContent>
 
-        <DialogActions>
+        <DialogActions sx={{ px: { xs: 2, sm: 1 }, py: { xs: 1.5, sm: 1 } }}>
           <Button onClick={onClose} variant="contained">Done</Button>
         </DialogActions>
       </Dialog>
